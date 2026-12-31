@@ -1,9 +1,15 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 const GOLDEN_M1 =
   "We need a modern online store with a simple admin dashboard and hosted checkout, built quickly. Show paid orders. No customer accounts. We’ll send product photos. Launch ASAP.";
+const GOLDEN_M2 =
+  "View only for paid orders. No refunds in the dashboard. Use Stripe Checkout. Launch by 8 May 2027.";
+const GOLDEN_M3 = "Actually, let’s let managers refund paid orders from the dashboard.";
+const GOLDEN_M4 =
+  "Replace the earlier rule. Managers can issue full refunds. Everyone else can only view.";
 
-test("paste M1, inspect highlights, copy questions, approve, 360px layout, and keyboard flow", async ({
+test("full M1-M4 workflow, simulator, checklist, diff, keyboard, 360px layout, and axe a11y scan", async ({
   page,
   context,
 }) => {
@@ -35,17 +41,35 @@ test("paste M1, inspect highlights, copy questions, approve, 360px layout, and k
   await expect(page.getByRole("heading", { name: /Blocked Suggestions/i })).toBeVisible();
   await expect(page.getByRole("heading", { name: /Scope Divergence/i })).toBeVisible();
   await expect(page.getByRole("heading", { name: /Ranked Client Questions/i })).toBeVisible();
+  await expect(page.getByTestId("readiness-coverage-card")).toContainText("Verification Coverage");
+  await expect(page.getByTestId("readiness-uncertainty-card")).toContainText("Unresolved Uncertainty");
+  await expect(page.getByRole("heading", { name: /Source-Anchored Checklist/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /To Be Confirmed/i })).toBeVisible();
 
-  // 4. Click "Locate evidence" on a claim -> lights up exact span in left pane
-  const locateButtons = page.getByRole("button", { name: "Locate evidence" });
-  await locateButtons.first().click();
+  // 4. Click "Locate evidence" -> lights up exact span in left pane
+  await page.getByRole("button", { name: "Locate evidence" }).first().click();
   await expect(page.locator('[data-active="true"]').first()).toBeVisible();
 
   // 5. Copy Questions button
   await page.getByRole("button", { name: "Copy Questions" }).click();
   await expect(page.getByText(/Copied Questions to clipboard|Prepared Questions/i)).toBeVisible();
 
-  // 6. Keyboard-only open & Escape close, then approve via keyboard/click
+  // 6. Run read-only Answer Simulator before any reply
+  const simSelects = page.locator('select[id^="sim-tier-"]');
+  if ((await simSelects.count()) > 0) {
+    await simSelects.first().selectOption("Comprehensive");
+  }
+  await page.getByRole("button", { name: /Run Simulation/i }).click();
+  await expect(page.getByTestId("simulation-result")).toContainText(/Simulated Preview/i);
+
+  // Axe accessibility scan #1 after M1 + simulation
+  const axeM1 = await new AxeBuilder({ page }).analyze();
+  const seriousM1 = axeM1.violations.filter(
+    (v) => v.impact === "serious" || v.impact === "critical",
+  );
+  expect(seriousM1).toEqual([]);
+
+  // 7. Keyboard-only open & Escape close check on approval modal
   const approveBtn = page.getByRole("button", { name: "Approve Baseline" });
   await approveBtn.focus();
   await page.keyboard.press("Enter");
@@ -54,12 +78,58 @@ test("paste M1, inspect highlights, copy questions, approve, 360px layout, and k
   await page.keyboard.press("Escape");
   await expect(dialogHeading).toBeHidden();
 
+  // 8. Submit M2 reply -> Stripe Checkout + 8 May 2027 -> Approve v1
+  const replyBox = page.getByLabel(/Follow-up Message/i);
+  await replyBox.fill(GOLDEN_M2);
+  await page.getByRole("button", { name: /Submit Follow-up Reply/i }).click();
+  await expect(page.getByText(/Follow-up M2 reconciled/i)).toBeVisible();
+  await expect(page.getByText(/Use Stripe Checkout/i).first()).toBeVisible();
+  await expect(page.getByText(/8 May 2027/i).first()).toBeVisible();
+
   await approveBtn.click();
   await expect(dialogHeading).toBeVisible();
   await page.getByRole("button", { name: /Confirm Baseline Approval/i }).click();
   await expect(page.getByText(/Baseline v1 Approved/i)).toBeVisible();
 
-  // 7. 360px mobile viewport layout check (no horizontal overflow)
+  // 9. Submit M3 reply -> flags active contradiction and blocks approval
+  await replyBox.fill(GOLDEN_M3);
+  await page.getByRole("button", { name: /Submit Follow-up Reply/i }).click();
+  await expect(page.getByText(/Follow-up M3 reconciled/i)).toBeVisible();
+  await expect(page.getByText(/Active Contradictions Blocking Approval/i)).toBeVisible();
+  await expect(approveBtn).toBeDisabled();
+
+  // 10. Submit M4 reply -> generates 8-area Proposed impact preview -> approve v2
+  await replyBox.fill(GOLDEN_M4);
+  await page.getByRole("button", { name: /Submit Follow-up Reply/i }).click();
+  await expect(page.getByText(/Follow-up M4 reconciled/i)).toBeVisible();
+  const impactHeading = page.getByRole("heading", { name: /8-Area Impact Preview/i });
+  await expect(impactHeading).toBeVisible();
+  await expect(page.getByText(/Proposed • Pending Human Approval/i)).toBeVisible();
+  await expect(page.getByText("Existing Project Scope")).toBeVisible();
+
+  await expect(approveBtn).toBeEnabled();
+  await approveBtn.click();
+  await expect(dialogHeading).toBeVisible();
+  await expect(page.getByLabel(/Apply .* Proposed change resolution/i)).toBeChecked();
+  await page.getByRole("button", { name: /Confirm Baseline Approval/i }).click();
+  await expect(page.getByText(/Baseline v2 Approved/i)).toBeVisible();
+
+  // 11. Version History & Visual Diff (v1 -> v2)
+  await expect(page.getByRole("heading", { name: /Version History & Visual Diff/i })).toBeVisible();
+  await page.getByRole("button", { name: "Compare Versions" }).click();
+  const diffOut = page.getByTestId("version-diff-output");
+  await expect(diffOut).toContainText("Diff: v1 → v2");
+  await expect(diffOut).toContainText("+ Added");
+  await expect(diffOut).toContainText("− Retired / Removed");
+
+  // Axe accessibility scan #2 after M4 + v2 + visual diff
+  const axeM4 = await new AxeBuilder({ page }).analyze();
+  const seriousM4 = axeM4.violations.filter(
+    (v) => v.impact === "serious" || v.impact === "critical",
+  );
+  expect(seriousM4).toEqual([]);
+
+  // 12. 360px mobile viewport layout check (no horizontal overflow)
   await page.setViewportSize({ width: 360, height: 800 });
   const hasOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth,

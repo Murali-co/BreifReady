@@ -1,0 +1,22 @@
+{
+  "candidates": [
+    {
+      "claim_text": "Managers can issue full refunds",
+      "quote": "Managers can issue full refunds.",
+      "sentence_id": "S2",
+      "occurrence": 1,
+      "proposed_classification": "Confirmed",
+      "dimension": "features_actions",
+      "owner": "builder"
+    },
+    {
+      "claim_text": "Everyone else can only view",
+      "quote": "Everyone else can only view.",
+      "sentence_id": "S3",
+      "occurrence": 1,
+      "proposed_classification": "Confirmed",
+      "dimension": "users_roles",
+      "owner": "builder"
+    }
+  ]
+}

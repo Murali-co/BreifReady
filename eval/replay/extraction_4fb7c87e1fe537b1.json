@@ -1,0 +1,13 @@
+{
+  "candidates": [
+    {
+      "claim_text": "Let managers refund paid orders from the dashboard",
+      "quote": "let managers refund paid orders from the dashboard.",
+      "sentence_id": "S1",
+      "occurrence": 1,
+      "proposed_classification": "Confirmed",
+      "dimension": "features_actions",
+      "owner": "builder"
+    }
+  ]
+}

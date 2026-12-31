@@ -5,13 +5,22 @@ import type {
   ClaimPatchRequest,
   ClaimWithEvidence,
   ProjectWorkspaceResponse,
+  SimulateResponse,
+  VersionDiffResponse,
 } from "@/lib/api";
+import { Phase10Panels } from "@/components/Phase10Panels";
 
 interface ReviewWorkspacePaneProps {
   workspace: ProjectWorkspaceResponse;
   activeClaimId: string | null;
   onSelectClaim: (claimId: string) => void;
   onEditClaim: (claimId: string, payload: ClaimPatchRequest) => Promise<void>;
+  onSimulate: (
+    decisionTiers: Record<string, string>,
+    questionAnswers: Record<string, string>,
+  ) => Promise<SimulateResponse>;
+  onDiffVersions: (v1: number, v2: number) => Promise<VersionDiffResponse>;
+  onAnnounce?: (msg: string) => void;
 }
 
 interface ClaimGroup {
@@ -92,6 +101,9 @@ export function ReviewWorkspacePane({
   activeClaimId,
   onSelectClaim,
   onEditClaim,
+  onSimulate,
+  onDiffVersions,
+  onAnnounce,
 }: ReviewWorkspacePaneProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState("");
@@ -448,6 +460,14 @@ export function ReviewWorkspacePane({
           </ol>
         )}
       </section>
+
+      <Phase10Panels
+        workspace={workspace}
+        onSelectClaim={onSelectClaim}
+        onSimulate={onSimulate}
+        onDiffVersions={onDiffVersions}
+        onAnnounce={onAnnounce}
+      />
     </div>
   );
 }

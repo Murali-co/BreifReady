@@ -5,10 +5,15 @@ import {
   analyzeProject,
   approveBaseline,
   createProject,
+  diffVersions,
   getQuestionsText,
   patchClaim,
+  replyToProject,
+  simulateAnswers,
   type ClaimPatchRequest,
   type ProjectWorkspaceResponse,
+  type SimulateResponse,
+  type VersionDiffResponse,
 } from "@/lib/api";
 import { redactSensitiveText } from "@/lib/redact";
 import { MessageHighlightsPane } from "@/components/MessageHighlightsPane";
@@ -89,8 +94,13 @@ export function BriefWorkspace() {
   const [activeClaimId, setActiveClaimId] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
+  const [replyDraft, setReplyDraft] = useState("");
+  const [replySender, setReplySender] = useState<"client" | "freelancer">("client");
+  const [replyAnswers, setReplyAnswers] = useState<Record<string, string>>({});
+  const [replySubmitting, setReplySubmitting] = useState(false);
   const [approving, setApproving] = useState(false);
   const [approvedBy, setApprovedBy] = useState("freelancer@example.com");
+  const [resolveProposed, setResolveProposed] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -191,13 +201,79 @@ export function BriefWorkspace() {
     }
   }
 
+  async function handleReplySubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!projectId || !projectToken) return;
+    setErrorMessage(null);
+    setStatusMessage(null);
+    if (!replyDraft.trim()) {
+      setErrorMessage("Please enter a follow-up reply message.");
+      return;
+    }
+    setReplySubmitting(true);
+    try {
+      const qaPayload = Object.entries(replyAnswers)
+        .filter(([, ans]) => ans.trim().length > 0)
+        .map(([question_id, answer]) => ({ question_id, answer }));
+      const nextWorkspace = await replyToProject(projectId, projectToken, {
+        raw_text: replyDraft,
+        sender: replySender,
+        question_answers: qaPayload,
+      });
+      setWorkspace(nextWorkspace);
+      setReplyDraft("");
+      setReplyAnswers({});
+      const latestTurn = nextWorkspace.messages[nextWorkspace.messages.length - 1]?.turn_number;
+      setStatusMessage(
+        latestTurn
+          ? `Follow-up M${latestTurn} reconciled.`
+          : "Follow-up reply reconciled.",
+      );
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Failed to submit reply.");
+    } finally {
+      setReplySubmitting(false);
+    }
+  }
+
+  async function handleSimulate(
+    decisionTiers: Record<string, string>,
+    questionAnswers: Record<string, string>,
+  ): Promise<SimulateResponse> {
+    if (!projectId || !projectToken) {
+      throw new Error("Project must be analyzed before simulating.");
+    }
+    const answers = Object.entries(questionAnswers)
+      .filter(([, answer]) => answer.trim().length > 0)
+      .map(([question_id, answer]) => ({ question_id, answer }));
+    return simulateAnswers(projectId, projectToken, {
+      decision_tiers: decisionTiers,
+      answers,
+    });
+  }
+
+  async function handleDiffVersions(v1: number, v2: number): Promise<VersionDiffResponse> {
+    if (!projectId || !projectToken) {
+      throw new Error("Project must be loaded before comparing versions.");
+    }
+    return diffVersions(projectId, projectToken, v1, v2);
+  }
+
   async function handleApproveSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!projectId || !projectToken) return;
     setApproving(true);
     setErrorMessage(null);
     try {
-      const ver = await approveBaseline(projectId, projectToken, approvedBy.trim());
+      const shouldResolve =
+        activeConflictsCount > 0 && pendingProposedChanges.length > 0 && resolveProposed;
+      const ver = await approveBaseline(
+        projectId,
+        projectToken,
+        approvedBy.trim(),
+        undefined,
+        shouldResolve,
+      );
       approveDialogRef.current?.close("approved");
       setStatusMessage(`Approved baseline v${ver.number} by ${ver.approved_by}.`);
       const updated = await import("@/lib/api").then((m) =>
@@ -213,6 +289,14 @@ export function BriefWorkspace() {
 
   const activeConflictsCount =
     workspace?.conflicts.filter((c) => c.status === "open").length ?? 0;
+  const pendingProposedChanges =
+    workspace?.proposed_changes.filter((p) => p.status.toLowerCase() === "proposed") ?? [];
+  const canApprove =
+    Boolean(workspace) && (activeConflictsCount === 0 || pendingProposedChanges.length > 0);
+  const latestVersionNumber =
+    workspace && workspace.versions.length > 0
+      ? Math.max(...workspace.versions.map((v) => v.number))
+      : null;
 
   return (
     <div className="space-y-6">
@@ -406,20 +490,117 @@ export function BriefWorkspace() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {workspace.versions.length > 0 && (
+            {latestVersionNumber !== null && (
               <span className="rounded border border-emerald-400 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-100">
-                Baseline v{workspace.versions[0]!.number} Approved (Read-only)
+                Baseline v{latestVersionNumber} Approved (Read-only)
               </span>
             )}
             <button
               type="button"
               onClick={openApprovalModal}
-              disabled={activeConflictsCount > 0}
+              disabled={!canApprove}
               className="rounded bg-emerald-700 px-4 py-1.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
             >
               Approve Baseline
             </button>
           </div>
+        </section>
+      )}
+
+      {/* Multi-turn Follow-up Reply Composer (M2, M3, M4...) */}
+      {workspace && (
+        <section
+          aria-labelledby="reply-composer-heading"
+          className="rounded-lg border p-4 space-y-3"
+          style={{
+            backgroundColor: "var(--surface-card)",
+            borderColor: "var(--border-subtle)",
+          }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="reply-composer-heading" className="text-lg font-semibold">
+              Post Follow-up Reply (Turn M{workspace.messages.length + 1})
+            </h2>
+            <span
+              className="text-xs rounded border px-2 py-0.5"
+              style={{ borderColor: "var(--border-subtle)", color: "var(--text-muted)" }}
+            >
+              Immutable messages preserved • Baseline never overwritten
+            </span>
+          </div>
+
+          <form onSubmit={(e) => void handleReplySubmit(e)} className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div className="sm:col-span-3">
+                <label htmlFor="reply-message-input" className="block text-xs font-medium mb-1">
+                  Follow-up Message
+                </label>
+                <textarea
+                  id="reply-message-input"
+                  rows={2}
+                  value={replyDraft}
+                  onChange={(e) => setReplyDraft(e.target.value)}
+                  className="w-full rounded border p-2.5 text-sm bg-transparent"
+                  style={{ borderColor: "var(--border-subtle)" }}
+                />
+              </div>
+              <div>
+                <label htmlFor="reply-sender-select" className="block text-xs font-medium mb-1">
+                  Sender
+                </label>
+                <select
+                  id="reply-sender-select"
+                  value={replySender}
+                  onChange={(e) =>
+                    setReplySender(e.target.value === "freelancer" ? "freelancer" : "client")
+                  }
+                  className="w-full rounded border px-2.5 py-1.5 text-sm bg-transparent"
+                  style={{ borderColor: "var(--border-subtle)" }}
+                >
+                  <option value="client">Client</option>
+                  <option value="freelancer">Freelancer</option>
+                </select>
+              </div>
+            </div>
+
+            {workspace.questions.filter((q) => q.status === "open").length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {workspace.questions
+                  .filter((q) => q.status === "open")
+                  .map((q) => (
+                    <div key={q.id}>
+                      <label htmlFor={`reply-q-${q.id}`} className="block text-xs font-medium mb-1">
+                        Answer Q#{q.rank}: {q.text}
+                      </label>
+                      <select
+                        id={`reply-q-${q.id}`}
+                        value={replyAnswers[q.id] ?? ""}
+                        onChange={(e) =>
+                          setReplyAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
+                        }
+                        className="w-full rounded border px-2 py-1 text-xs bg-transparent"
+                        style={{ borderColor: "var(--border-subtle)" }}
+                      >
+                        <option value="">No explicit selection</option>
+                        {q.options.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ))}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={replySubmitting}
+              className="rounded bg-sky-700 px-4 py-1.5 text-sm font-semibold text-white hover:bg-sky-800 disabled:opacity-50"
+            >
+              {replySubmitting ? "Reconciling…" : "Submit Follow-up Reply"}
+            </button>
+          </form>
         </section>
       )}
 
@@ -440,6 +621,9 @@ export function BriefWorkspace() {
               activeClaimId={activeClaimId}
               onSelectClaim={setActiveClaimId}
               onEditClaim={handleEditClaim}
+              onSimulate={handleSimulate}
+              onDiffVersions={handleDiffVersions}
+              onAnnounce={setStatusMessage}
             />
           </div>
         </div>
@@ -463,9 +647,9 @@ export function BriefWorkspace() {
       >
         <div className="space-y-4">
           <div className="flex items-start justify-between gap-2">
-            <h1 id="approve-modal-title" className="text-lg font-bold">
+            <h2 id="approve-modal-title" className="text-lg font-bold">
               Approve Immutable Baseline
-            </h1>
+            </h2>
             <button
               type="button"
               onClick={() => approveDialogRef.current?.close("cancel")}
@@ -513,6 +697,27 @@ export function BriefWorkspace() {
               />
             </div>
 
+            {activeConflictsCount > 0 && pendingProposedChanges.length > 0 && (
+              <div className="rounded border border-sky-400 bg-sky-50/70 p-2.5 text-xs dark:border-sky-700 dark:bg-sky-950/30">
+                <label
+                  htmlFor="resolve-proposed-checkbox"
+                  className="flex items-start gap-2 font-medium cursor-pointer"
+                >
+                  <input
+                    id="resolve-proposed-checkbox"
+                    type="checkbox"
+                    checked={resolveProposed}
+                    onChange={(e) => setResolveProposed(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-emerald-700"
+                  />
+                  <span>
+                    Apply {pendingProposedChanges.length} Proposed change resolution(s) and retire
+                    only replaced rule(s)
+                  </span>
+                </label>
+              </div>
+            )}
+
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
@@ -524,7 +729,13 @@ export function BriefWorkspace() {
               </button>
               <button
                 type="submit"
-                disabled={approving || activeConflictsCount > 0}
+                disabled={
+                  approving ||
+                  !canApprove ||
+                  (activeConflictsCount > 0 &&
+                    pendingProposedChanges.length > 0 &&
+                    !resolveProposed)
+                }
                 className="rounded bg-emerald-700 px-4 py-1.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
               >
                 {approving ? "Approving…" : "Confirm Baseline Approval"}

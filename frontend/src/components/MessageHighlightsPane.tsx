@@ -157,7 +157,7 @@ export function MessageHighlightsPane({
                         type="button"
                         data-claim-ids={claimIdsAttr}
                         data-active={isActive ? "true" : "false"}
-                        aria-label={`Evidence [${seg.start}:${seg.end}] — ${ariaText}`}
+                        aria-label={`${seg.text} — Evidence [${seg.start}:${seg.end}] — ${ariaText}`}
                         onClick={() => onSelectClaim(primary.claimId)}
                         className={getHighlightClasses(seg.covering, isActive)}
                       >

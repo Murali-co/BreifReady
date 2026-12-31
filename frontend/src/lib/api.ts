@@ -8,6 +8,40 @@ export type ClaimPatchRequest = components["schemas"]["ClaimPatchRequest"];
 export type ClaimPatchResponse = components["schemas"]["ClaimPatchResponse"];
 export type VersionRead = components["schemas"]["VersionRead"];
 export type QuestionsTextResponse = components["schemas"]["QuestionsTextResponse"];
+export type QuestionAnswerInput = components["schemas"]["QuestionAnswerInput"];
+export type ReplyRequest = components["schemas"]["ReplyRequest"];
+export type SimulateRequest = components["schemas"]["SimulateRequest"];
+export type SimulatedScenarioRead = components["schemas"]["SimulatedScenarioRead"];
+export type SimulateResponse = Omit<
+  components["schemas"]["SimulateResponse"],
+  | "selected_scenarios"
+  | "added_features"
+  | "added_permissions"
+  | "added_dependencies"
+  | "unresolved_question_ids"
+> & {
+  selected_scenarios: SimulatedScenarioRead[];
+  added_features: string[];
+  added_permissions: string[];
+  added_dependencies: string[];
+  unresolved_question_ids: string[];
+};
+export type VersionDiffResponse = Omit<
+  components["schemas"]["VersionDiffResponse"],
+  "added_claims" | "removed_claims" | "changed_claims"
+> & {
+  added_claims: Record<string, unknown>[];
+  removed_claims: Record<string, unknown>[];
+  changed_claims: Record<string, unknown>[];
+};
+export type ImpactAreaRead = components["schemas"]["ImpactAreaRead"];
+export type ProposedChangeRead = Omit<
+  components["schemas"]["ProposedChangeRead"],
+  "impact_preview" | "date_flags"
+> & {
+  impact_preview: ImpactAreaRead[];
+  date_flags: Record<string, string>[];
+};
 
 export type ClaimWithEvidence = Omit<RawClaim, "evidences"> & {
   evidences: NonNullable<RawClaim["evidences"]>;
@@ -31,6 +65,8 @@ export type ProjectWorkspaceResponse = Omit<
   | "versions"
   | "audit_log"
   | "brief_summary"
+  | "proposed_changes"
+  | "date_review_flags"
 > & {
   messages: NonNullable<RawWorkspace["messages"]>;
   claims: ClaimWithEvidence[];
@@ -41,6 +77,8 @@ export type ProjectWorkspaceResponse = Omit<
   versions: NonNullable<RawWorkspace["versions"]>;
   audit_log: NonNullable<RawWorkspace["audit_log"]>;
   brief_summary: BriefSummary;
+  proposed_changes: ProposedChangeRead[];
+  date_review_flags: Record<string, string>[];
   is_verified_live: boolean;
   blockers_count: number;
   hold_estimate: boolean;
@@ -95,6 +133,12 @@ function normalizeWorkspace(raw: RawWorkspace): ProjectWorkspaceResponse {
     versions: raw.versions ?? [],
     audit_log: raw.audit_log ?? [],
     brief_summary: normalizeBriefSummary(raw.brief_summary),
+    proposed_changes: (raw.proposed_changes ?? []).map((p) => ({
+      ...p,
+      impact_preview: p.impact_preview ?? [],
+      date_flags: p.date_flags ?? [],
+    })),
+    date_review_flags: raw.date_review_flags ?? [],
     is_verified_live: raw.is_verified_live ?? false,
     blockers_count: raw.blockers_count ?? 0,
     hold_estimate: raw.hold_estimate ?? false,
@@ -181,6 +225,7 @@ export function approveBaseline(
   token: string,
   approvedBy: string,
   idempotencyKey?: string,
+  resolveProposedChanges = false,
 ): Promise<VersionRead> {
   return requestJson<VersionRead>(`/projects/${projectId}/approve`, {
     method: "POST",
@@ -188,8 +233,74 @@ export function approveBaseline(
       "X-Project-Token": token,
       ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
     },
-    body: JSON.stringify({ approved_by: approvedBy }),
+    body: JSON.stringify({
+      approved_by: approvedBy,
+      resolve_proposed_changes: resolveProposedChanges,
+    }),
   });
+}
+
+export async function replyToProject(
+  projectId: string,
+  token: string,
+  payload: ReplyRequest,
+  idempotencyKey?: string,
+): Promise<ProjectWorkspaceResponse> {
+  const raw = await requestJson<RawWorkspace>(`/projects/${projectId}/reply`, {
+    method: "POST",
+    headers: {
+      "X-Project-Token": token,
+      ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+    },
+    body: JSON.stringify(payload),
+  });
+  return normalizeWorkspace(raw);
+}
+
+export async function simulateAnswers(
+  projectId: string,
+  token: string,
+  payload: SimulateRequest,
+): Promise<SimulateResponse> {
+  const raw = await requestJson<components["schemas"]["SimulateResponse"]>(
+    `/projects/${projectId}/simulate`,
+    {
+      method: "POST",
+      headers: {
+        "X-Project-Token": token,
+      },
+      body: JSON.stringify(payload),
+    },
+  );
+  return {
+    ...raw,
+    selected_scenarios: raw.selected_scenarios ?? [],
+    added_features: raw.added_features ?? [],
+    added_permissions: raw.added_permissions ?? [],
+    added_dependencies: raw.added_dependencies ?? [],
+    unresolved_question_ids: raw.unresolved_question_ids ?? [],
+  };
+}
+
+export async function diffVersions(
+  projectId: string,
+  token: string,
+  v1: number,
+  v2: number,
+): Promise<VersionDiffResponse> {
+  const raw = await requestJson<components["schemas"]["VersionDiffResponse"]>(
+    `/projects/${projectId}/diff/${v1}/${v2}`,
+    {
+      method: "GET",
+      headers: { "X-Project-Token": token },
+    },
+  );
+  return {
+    ...raw,
+    added_claims: raw.added_claims ?? [],
+    removed_claims: raw.removed_claims ?? [],
+    changed_claims: raw.changed_claims ?? [],
+  };
 }
 
 export function getQuestionsText(
