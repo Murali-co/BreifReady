@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { BackendStatus } from "@/components/BackendStatus";
+import { BriefWorkspace } from "@/components/BriefWorkspace";
 
 function loadDimensions(): string[] {
   const filePath = path.resolve(process.cwd(), "..", "shared", "dimensions.json");
@@ -11,16 +12,22 @@ function loadDimensions(): string[] {
 
 export default function HomePage() {
   const dimensions = loadDimensions();
+
   return (
     <>
       <header
-        className="border-b px-6 py-4"
+        className="border-b px-4 sm:px-6 py-4"
         style={{ borderColor: "var(--border-subtle)" }}
       >
-        <div className="mx-auto max-w-4xl flex items-center justify-between gap-4">
+        <div className="mx-auto max-w-6xl flex flex-wrap items-center justify-between gap-4">
           <span className="font-bold tracking-tight text-lg">BriefReady</span>
           <nav aria-label="Primary">
             <ul className="flex gap-4 text-sm">
+              <li>
+                <a href="#workspace" className="underline">
+                  Workspace
+                </a>
+              </li>
               <li>
                 <a href="#dimensions" className="underline">
                   13 Dimensions
@@ -36,16 +43,23 @@ export default function HomePage() {
         </div>
       </header>
 
-      <main id="main-content" className="flex-1 mx-auto w-full max-w-4xl px-6 py-10 space-y-8">
-        <section className="space-y-3">
-          <h1 className="text-3xl font-bold tracking-tight">
+      <main
+        id="main-content"
+        className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 py-8 space-y-8"
+      >
+        <section className="space-y-2">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
             Evidence-Audited Project Scoping
           </h1>
-          <p className="text-base" style={{ color: "var(--text-muted)" }}>
-            BriefReady helps freelancers discover what they are about to promise
-            before they promise it.
+          <p className="text-sm sm:text-base" style={{ color: "var(--text-muted)" }}>
+            BriefReady helps freelancers discover what they are about to promise before they
+            promise it.
           </p>
         </section>
+
+        <div id="workspace">
+          <BriefWorkspace />
+        </div>
 
         <div id="status">
           <BackendStatus />
@@ -63,7 +77,7 @@ export default function HomePage() {
           <h2 id="dimensions-heading" className="text-lg font-semibold">
             Scoping Dimensions ({dimensions.length})
           </h2>
-          <ol className="grid grid-cols-1 sm:grid-cols-2 gap-2 list-decimal list-inside text-sm">
+          <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 list-decimal list-inside text-sm">
             {dimensions.map((dimension) => (
               <li key={dimension}>
                 <code>{dimension}</code>
@@ -74,14 +88,14 @@ export default function HomePage() {
       </main>
 
       <footer
-        className="border-t px-6 py-4 text-xs"
+        className="border-t px-4 sm:px-6 py-4 text-xs"
         style={{
           borderColor: "var(--border-subtle)",
           color: "var(--text-muted)",
         }}
       >
-        <div className="mx-auto max-w-4xl">
-          Team Kanyarasi, PES University — BriefReady Scaffold
+        <div className="mx-auto max-w-6xl">
+          Team Kanyarasi, PES University — BriefReady
         </div>
       </footer>
     </>

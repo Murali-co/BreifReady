@@ -1,0 +1,94 @@
+{
+  "candidates": [
+    {
+      "claim_text": "Modern visual style requested",
+      "quote": "modern",
+      "sentence_id": "M1.S1",
+      "occurrence": 1,
+      "proposed_classification": "Unclear",
+      "dimension": "design_style",
+      "owner": "builder"
+    },
+    {
+      "claim_text": "Online store",
+      "quote": "online store",
+      "sentence_id": "M1.S1",
+      "occurrence": 1,
+      "proposed_classification": "Confirmed",
+      "dimension": "goals_product",
+      "owner": "builder"
+    },
+    {
+      "claim_text": "Simple admin dashboard",
+      "quote": "simple admin dashboard",
+      "sentence_id": "M1.S1",
+      "occurrence": 1,
+      "proposed_classification": "Unclear",
+      "dimension": "pages_screens",
+      "owner": "builder"
+    },
+    {
+      "claim_text": "Hosted checkout",
+      "quote": "hosted checkout",
+      "sentence_id": "M1.S1",
+      "occurrence": 1,
+      "proposed_classification": "Confirmed",
+      "dimension": "integrations_payments",
+      "owner": "builder"
+    },
+    {
+      "claim_text": "Quick delivery pace requested",
+      "quote": "quickly",
+      "sentence_id": "M1.S1",
+      "occurrence": 1,
+      "proposed_classification": "Unclear",
+      "dimension": "timeline",
+      "owner": "builder"
+    },
+    {
+      "claim_text": "Show paid orders",
+      "quote": "Show paid orders.",
+      "sentence_id": "M1.S2",
+      "occurrence": 1,
+      "proposed_classification": "Confirmed",
+      "dimension": "features_actions",
+      "owner": "builder"
+    },
+    {
+      "claim_text": "No customer accounts",
+      "quote": "No customer accounts.",
+      "sentence_id": "M1.S3",
+      "occurrence": 1,
+      "proposed_classification": "Confirmed",
+      "dimension": "authentication_access",
+      "owner": "builder"
+    },
+    {
+      "claim_text": "Client will send product photos",
+      "quote": "We’ll send product photos.",
+      "sentence_id": "M1.S4",
+      "occurrence": 1,
+      "proposed_classification": "Confirmed",
+      "dimension": "content_data_ownership",
+      "owner": "client"
+    },
+    {
+      "claim_text": "Launch ASAP",
+      "quote": "Launch ASAP.",
+      "sentence_id": "M1.S5",
+      "occurrence": 1,
+      "proposed_classification": "Unclear",
+      "dimension": "timeline",
+      "owner": "shared"
+    },
+    {
+      "claim_text": "Acceptance and sign-off owner is unspecified",
+      "quote": null,
+      "sentence_id": null,
+      "occurrence": 1,
+      "proposed_classification": "Missing",
+      "dimension": "acceptance_signoff",
+      "owner": "unspecified"
+    }
+  ]
+}

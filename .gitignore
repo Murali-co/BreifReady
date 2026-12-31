@@ -23,6 +23,8 @@ frontend/.next/
 frontend/out/
 frontend/build/
 frontend/tsconfig.tsbuildinfo
+frontend/test-results/
+frontend/playwright-report/
 .turbo/
 
 # Misc

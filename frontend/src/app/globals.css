@@ -55,3 +55,63 @@ body {
   outline: 3px solid var(--accent-color);
   outline-offset: 2px;
 }
+
+/* Native <dialog> scroll containment per Modern Web Guidance */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgba(15, 23, 42, 0.55);
+}
+
+/* Responsive divergence table with container query stacking at narrow widths (e.g. 360px) */
+.table-wrapper {
+  overflow-x: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+
+@container (width < 560px) {
+  .table-wrapper table,
+  .table-wrapper thead,
+  .table-wrapper tbody,
+  .table-wrapper tr,
+  .table-wrapper th,
+  .table-wrapper td {
+    display: block;
+  }
+
+  .table-wrapper thead {
+    display: none;
+  }
+
+  .table-wrapper tbody tr {
+    margin-block-end: 0.75rem;
+    border: 1px solid var(--border-subtle);
+    border-radius: 0.5rem;
+    padding: 0.5rem;
+  }
+
+  .table-wrapper tbody th {
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .table-wrapper tbody td:nth-child(2)::before {
+    content: "Minimal (A): ";
+    font-weight: 700;
+  }
+
+  .table-wrapper tbody td:nth-child(3)::before {
+    content: "Intermediate (B): ";
+    font-weight: 700;
+  }
+
+  .table-wrapper tbody td:nth-child(4)::before {
+    content: "Comprehensive (C): ";
+    font-weight: 700;
+  }
+}
