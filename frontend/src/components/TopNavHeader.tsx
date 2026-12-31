@@ -24,6 +24,8 @@ interface TopNavHeaderProps {
   hasWorkspace: boolean;
   holdEstimate: boolean;
   blockersCount: number;
+  activeConflictsCount: number;
+  hasProposedChange: boolean;
   runMode?: string | null;
   isVerifiedLive?: boolean;
   dimensions: readonly string[];
@@ -36,6 +38,8 @@ export function TopNavHeader({
   hasWorkspace,
   holdEstimate,
   blockersCount,
+  activeConflictsCount,
+  hasProposedChange,
   runMode,
   isVerifiedLive,
   dimensions,
@@ -58,10 +62,10 @@ export function TopNavHeader({
           {/* Left: Gradient Brand Logo + Project & Version */}
           <div className="flex items-center gap-3 min-w-0">
             <div className="flex items-center gap-2 shrink-0">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-indigo-700 text-white shadow-sm shadow-indigo-500/30">
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-sm shadow-indigo-500/35">
                 <ShieldCheck className="h-4 w-4" aria-hidden="true" />
               </div>
-              <span className="font-bold tracking-tight text-base bg-gradient-to-r from-indigo-600 via-indigo-500 to-violet-600 dark:from-indigo-300 dark:via-indigo-200 dark:to-white bg-clip-text text-transparent">
+              <span className="font-bold tracking-tight text-base bg-gradient-to-r from-indigo-600 via-violet-600 to-indigo-500 dark:from-indigo-300 dark:via-violet-300 dark:to-white bg-clip-text text-transparent">
                 BriefReady
               </span>
             </div>
@@ -90,21 +94,31 @@ export function TopNavHeader({
           <div className="flex items-center gap-2 shrink-0">
             {hasWorkspace && (
               <motion.span
-                key={`${holdEstimate}-${blockersCount}`}
+                key={`${holdEstimate}-${blockersCount}-${activeConflictsCount}-${latestVersionNumber ?? "draft"}`}
                 initial={{ scale: 0.92, opacity: 0.7 }}
                 animate={{ scale: 1, opacity: 1 }}
                 transition={{ duration: 0.2 }}
                 data-testid="hold-estimate-badge"
               >
-                {holdEstimate ? (
+                {activeConflictsCount > 0 && !hasProposedChange ? (
                   <Badge variant="conflict" className="py-1 px-3 font-semibold">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>Hold Estimate • {blockersCount} Blockers (Conflict)</span>
+                  </Badge>
+                ) : holdEstimate || blockersCount > 0 ? (
+                  <Badge variant="unclear" className="py-1 px-3 font-semibold">
                     <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span>Hold Estimate • {blockersCount} Blockers</span>
                   </Badge>
-                ) : (
+                ) : latestVersionNumber !== null && !hasProposedChange ? (
                   <Badge variant="confirmed" className="py-1 px-3 font-semibold">
                     <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span>✓ Ready to Approve</span>
+                    <span>✓ Baseline v{latestVersionNumber} Approved</span>
+                  </Badge>
+                ) : (
+                  <Badge variant="indigo" className="py-1 px-3 font-semibold">
+                    <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>Hold Estimate • Awaiting Approval</span>
                   </Badge>
                 )}
               </motion.span>

@@ -46,11 +46,16 @@ test("full M1-M4 workflow, simulator, checklist, diff, keyboard, 360px layout, a
   await expect(page.getByRole("heading", { name: /Source-Anchored Checklist/i })).toBeVisible();
   await expect(page.getByRole("heading", { name: /To Be Confirmed/i })).toBeVisible();
 
-  // 4. Click "Locate evidence" -> lights up exact span in left pane
+  // 4. Workflow stepper + Click "Locate evidence" -> lights up exact span in left pane
+  await expect(page.getByRole("navigation", { name: "BriefReady workflow steps" })).toBeVisible();
   await page.getByRole("button", { name: "Locate evidence" }).first().click();
   await expect(page.locator('[data-active="true"]').first()).toBeVisible();
 
-  // 5. Copy Questions button
+  // 5. Copy Brief / Copy Checklist / Copy Questions buttons
+  await page.getByRole("button", { name: "Copy Brief" }).click();
+  await expect(page.getByText(/Copied Brief to clipboard|Prepared Brief/i)).toBeVisible();
+  await page.getByRole("button", { name: "Copy Checklist" }).click();
+  await expect(page.getByText(/Copied Checklist to clipboard|Prepared Checklist/i)).toBeVisible();
   await page.getByRole("button", { name: "Copy Questions" }).click();
   await expect(page.getByText(/Copied Questions to clipboard|Prepared Questions/i)).toBeVisible();
 
@@ -95,6 +100,7 @@ test("full M1-M4 workflow, simulator, checklist, diff, keyboard, 360px layout, a
   await replyBox.fill(GOLDEN_M3);
   await page.getByRole("button", { name: /Submit Follow-up Reply/i }).click();
   await expect(page.getByText(/Follow-up M3 reconciled/i)).toBeVisible();
+  await expect(page.getByTestId("hold-estimate-badge")).toContainText("Conflict");
   await expect(page.getByText(/Active Contradictions Blocking Approval/i)).toBeVisible();
   await expect(approveBtn).toBeDisabled();
 

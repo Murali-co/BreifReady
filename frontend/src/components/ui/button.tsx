@@ -11,7 +11,7 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    "bg-gradient-to-b from-indigo-500 to-indigo-600 text-white shadow-sm shadow-indigo-950/30 border border-indigo-400/30 hover:from-indigo-400 hover:to-indigo-600",
+    "bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm shadow-indigo-950/35 border border-indigo-400/35 hover:from-indigo-500 hover:to-violet-500",
   emerald:
     "bg-emerald-700 text-white shadow-sm shadow-emerald-950/30 border border-emerald-500/30 hover:bg-emerald-600 dark:bg-emerald-600 dark:hover:bg-emerald-500 dark:text-slate-950 font-semibold",
   secondary:

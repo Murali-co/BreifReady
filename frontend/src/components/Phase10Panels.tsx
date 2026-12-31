@@ -8,14 +8,11 @@ import {
   CalendarClock,
   CheckCircle2,
   ClipboardCheck,
-  Copy,
   Crosshair,
   FlaskConical,
   GitCompare,
   History,
-  Layers,
   ShieldCheck,
-  Sparkles,
 } from "lucide-react";
 import type {
   ProjectWorkspaceResponse,
@@ -35,11 +32,6 @@ interface Phase10PanelsProps {
     questionAnswers: Record<string, string>,
   ) => Promise<SimulateResponse>;
   onDiffVersions: (v1: number, v2: number) => Promise<VersionDiffResponse>;
-  onOpenApprovalModal: () => void;
-  canApprove: boolean;
-  nextVersionNumber: number;
-  onCopyBrief: () => Promise<void>;
-  onCopyChecklist: () => Promise<void>;
   onAnnounce?: (msg: string) => void;
   onToast?: (title: string, tone?: ToastTone) => void;
 }
@@ -49,11 +41,6 @@ export function Phase10Panels({
   onSelectClaim,
   onSimulate,
   onDiffVersions,
-  onOpenApprovalModal,
-  canApprove,
-  nextVersionNumber,
-  onCopyBrief,
-  onCopyChecklist,
   onAnnounce,
   onToast,
 }: Phase10PanelsProps) {
@@ -118,24 +105,6 @@ export function Phase10Panels({
     (p) => p.status.toLowerCase() === "proposed",
   ).length;
 
-  const evidenceById = useMemo(() => {
-    const map = new Map<
-      string,
-      { claimId: string; start: number; end: number; clause: string }
-    >();
-    for (const c of workspace.claims) {
-      for (const ev of c.evidences) {
-        map.set(ev.id, {
-          claimId: c.id,
-          start: ev.start,
-          end: ev.end,
-          clause: ev.full_clause,
-        });
-      }
-    }
-    return map;
-  }, [workspace.claims]);
-
   function toggleChecklistItem(id: string) {
     setCheckedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   }
@@ -152,8 +121,9 @@ export function Phase10Panels({
       }
       const result = await onSimulate(tiersPayload, simAnswers);
       setSimResult(result);
-      const summaryMsg = `Simulated preview ready: ${result.added_features.length} added features, highest complexity ${result.highest_complexity}.`;
-      onAnnounce?.(summaryMsg);
+      onAnnounce?.(
+        `Simulated preview ready: ${result.added_features.length} added features, highest complexity ${result.highest_complexity}.`,
+      );
       onToast?.("Simulated scope preview updated (read-only)", "info");
     } catch (err) {
       setSimError(err instanceof Error ? err.message : "Simulation failed.");
@@ -181,11 +151,11 @@ export function Phase10Panels({
 
   return (
     <div className="space-y-5">
-      {/* 5A. Readiness Assessment + Primary Approve & Export Actions */}
+      {/* Readiness Assessment */}
       <motion.div
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.22, delay: 0.16 }}
+        transition={{ duration: 0.22, delay: 0.14 }}
       >
         <Card aria-labelledby="readiness-heading">
           <CardHeader>
@@ -268,35 +238,11 @@ export function Phase10Panels({
                 </ul>
               </div>
             )}
-
-            {/* Primary Approve + Secondary Copy Brief / Copy Checklist */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border-subtle)]">
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" onClick={() => void onCopyBrief()}>
-                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Copy Brief</span>
-                </Button>
-                <Button variant="outline" size="sm" onClick={() => void onCopyChecklist()}>
-                  <ClipboardCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Copy Checklist</span>
-                </Button>
-              </div>
-
-              <Button
-                variant="emerald"
-                size="md"
-                onClick={onOpenApprovalModal}
-                disabled={!canApprove}
-              >
-                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                <span>Approve Baseline v{nextVersionNumber}</span>
-              </Button>
-            </div>
           </CardContent>
         </Card>
       </motion.div>
 
-      {/* 5B. Source-Anchored Checklist */}
+      {/* Source-Anchored Checklist */}
       <Card aria-labelledby="checklist-heading">
         <CardHeader>
           <CardTitle id="checklist-heading">
@@ -363,7 +309,7 @@ export function Phase10Panels({
         </CardContent>
       </Card>
 
-      {/* 5C. To Be Confirmed Blockers & Dual-Quote Contradictions */}
+      {/* To Be Confirmed Blockers */}
       <Card aria-labelledby="tbc-heading">
         <CardHeader>
           <CardTitle id="tbc-heading">
@@ -372,48 +318,7 @@ export function Phase10Panels({
           </CardTitle>
           <Badge variant="unclear">Open Blockers</Badge>
         </CardHeader>
-        <CardContent className="space-y-3.5">
-          {openConflicts.length > 0 && (
-            <div className="rounded-xl border border-rose-500/45 bg-rose-500/10 p-4 space-y-3">
-              <h3 className="text-xs font-semibold text-rose-950 dark:text-rose-200 flex items-center gap-1.5">
-                <AlertTriangle className="h-4 w-4 text-rose-500" aria-hidden="true" />
-                <span>Active Contradictions Blocking Approval ({openConflicts.length})</span>
-              </h3>
-              <ul className="space-y-3 text-xs text-rose-950 dark:text-rose-100">
-                {openConflicts.map((cf) => {
-                  const evA = evidenceById.get(cf.evidence_a_id);
-                  const evB = evidenceById.get(cf.evidence_b_id);
-                  return (
-                    <li
-                      key={cf.id}
-                      className="space-y-2 border-t border-rose-500/30 pt-2.5 first:border-t-0 first:pt-0"
-                    >
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <div className="rounded-lg border border-rose-500/35 bg-[var(--surface-card)] p-2.5">
-                          <span className="font-mono text-[10px] uppercase tracking-wider text-rose-500 font-semibold block mb-1">
-                            Quote A (Earlier Rule)
-                          </span>
-                          <p className="italic">&ldquo;{evA?.clause ?? cf.evidence_a_id}&rdquo;</p>
-                        </div>
-                        <div className="rounded-lg border border-rose-500/35 bg-[var(--surface-card)] p-2.5">
-                          <span className="font-mono text-[10px] uppercase tracking-wider text-rose-500 font-semibold block mb-1">
-                            Quote B (New Rule)
-                          </span>
-                          <p className="italic">&ldquo;{evB?.clause ?? cf.evidence_b_id}&rdquo;</p>
-                        </div>
-                      </div>
-                      {cf.resolution_note && (
-                        <p className="text-[11px] text-rose-800 dark:text-rose-200">
-                          {cf.resolution_note}
-                        </p>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          )}
-
+        <CardContent>
           {workspace.brief_summary.to_be_confirmed.length === 0 ? (
             <p className="text-xs text-[var(--text-muted)]">
               All extracted topics are confirmed or explicitly excluded.
@@ -427,8 +332,20 @@ export function Phase10Panels({
                 >
                   <div className="space-y-1 min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant={item.classification === "Missing" ? "missing" : "unclear"}>
-                        {item.classification === "Missing" ? "○ Missing" : "? Unclear"}
+                      <Badge
+                        variant={
+                          item.subtype === "Unclear • Conflict Flagged"
+                            ? "conflict"
+                            : item.classification === "Missing"
+                              ? "missing"
+                              : "unclear"
+                        }
+                      >
+                        {item.subtype === "Unclear • Conflict Flagged"
+                          ? "⚠ Conflict"
+                          : item.classification === "Missing"
+                            ? "○ Missing"
+                            : "? Unclear"}
                       </Badge>
                       <span className="font-medium text-[var(--text-primary)]">
                         {item.claim_text}
@@ -457,59 +374,7 @@ export function Phase10Panels({
         </CardContent>
       </Card>
 
-      {/* 6A. 8-Area Scope Change Impact Preview */}
-      {workspace.proposed_changes.length > 0 && (
-        <Card aria-labelledby="impact-preview-heading">
-          <CardHeader>
-            <CardTitle id="impact-preview-heading">
-              <Layers className="h-4 w-4 text-indigo-400" aria-hidden="true" />
-              <span>8-Area Impact Preview ({workspace.proposed_changes.length})</span>
-            </CardTitle>
-            <Badge variant="indigo">
-              <Sparkles className="h-3 w-3" aria-hidden="true" />
-              Proposed • Pending Human Approval
-            </Badge>
-          </CardHeader>
-
-          <CardContent className="space-y-4">
-            {workspace.proposed_changes.map((prop) => (
-              <div
-                key={`${prop.old_claim_id}-${prop.status}`}
-                className="rounded-xl border border-indigo-500/35 bg-indigo-500/5 p-4 space-y-3.5"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Badge variant="unclear">Status: {prop.status}</Badge>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                  <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5">
-                    <span className="font-semibold text-rose-500 block mb-0.5">
-                      Retires on approval
-                    </span>
-                    <p>{prop.old_rule_text}</p>
-                  </div>
-                  <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2.5">
-                    <span className="font-semibold text-emerald-500 block mb-0.5">New rule</span>
-                    <p>{prop.new_rule_text}</p>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {prop.impact_preview.map((area) => (
-                    <div
-                      key={area.area}
-                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3 text-xs space-y-1 transition-colors hover:border-indigo-400/45"
-                    >
-                      <p className="font-semibold text-[var(--text-primary)]">{area.area}</p>
-                      <p className="text-[var(--text-muted)] leading-relaxed">{area.impact}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      )}
-
-      {/* 6B. Deterministic Answer Simulator */}
+      {/* Deterministic Answer Simulator */}
       <Card aria-labelledby="simulator-heading">
         <CardHeader>
           <CardTitle id="simulator-heading">
@@ -635,7 +500,7 @@ export function Phase10Panels({
         </CardContent>
       </Card>
 
-      {/* 6C. Version Timeline & Visual Diff */}
+      {/* Version Timeline & Visual Diff */}
       <Card aria-labelledby="versions-diff-heading">
         <CardHeader>
           <CardTitle id="versions-diff-heading">
@@ -653,7 +518,6 @@ export function Phase10Panels({
             </p>
           ) : (
             <div className="space-y-4">
-              {/* Visual Version Timeline */}
               <ol className="flex flex-wrap items-center gap-2">
                 {sortedVersions.map((ver, index) => (
                   <li key={ver.id} className="flex items-center gap-2">

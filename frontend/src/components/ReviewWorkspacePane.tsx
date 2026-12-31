@@ -1,17 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import {
   AlertTriangle,
   Ban,
-  Check,
   CheckCircle2,
   CircleDashed,
-  Copy,
   Crosshair,
   GitBranch,
   HelpCircle,
+  Layers,
   MessageCircleQuestion,
   Pencil,
   ShieldAlert,
@@ -29,7 +28,6 @@ import { Phase10Panels } from "@/components/Phase10Panels";
 import { Badge, type BadgeVariant } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-
 import type { ToastTone } from "@/components/ui/toast";
 
 interface ReviewWorkspacePaneProps {
@@ -42,13 +40,6 @@ interface ReviewWorkspacePaneProps {
     questionAnswers: Record<string, string>,
   ) => Promise<SimulateResponse>;
   onDiffVersions: (v1: number, v2: number) => Promise<VersionDiffResponse>;
-  onCopyQuestions: () => Promise<void>;
-  questionsCopied: boolean;
-  onOpenApprovalModal: () => void;
-  canApprove: boolean;
-  nextVersionNumber: number;
-  onCopyBrief: () => Promise<void>;
-  onCopyChecklist: () => Promise<void>;
   onAnnounce?: (msg: string) => void;
   onToast?: (title: string, tone?: ToastTone) => void;
 }
@@ -137,13 +128,6 @@ export function ReviewWorkspacePane({
   onEditClaim,
   onSimulate,
   onDiffVersions,
-  onCopyQuestions,
-  questionsCopied,
-  onOpenApprovalModal,
-  canApprove,
-  nextVersionNumber,
-  onCopyBrief,
-  onCopyChecklist,
   onAnnounce,
   onToast,
 }: ReviewWorkspacePaneProps) {
@@ -153,6 +137,25 @@ export function ReviewWorkspacePane({
   const [savingEdit, setSavingEdit] = useState(false);
 
   const groups = buildClaimGroups(workspace.claims);
+  const openConflicts = workspace.conflicts.filter((c) => c.status === "open");
+
+  const evidenceById = useMemo(() => {
+    const map = new Map<
+      string,
+      { claimId: string; start: number; end: number; clause: string }
+    >();
+    for (const c of workspace.claims) {
+      for (const ev of c.evidences) {
+        map.set(ev.id, {
+          claimId: c.id,
+          start: ev.start,
+          end: ev.end,
+          clause: ev.full_clause,
+        });
+      }
+    }
+    return map;
+  }, [workspace.claims]);
 
   const hypothesesByDecision = new Map<string, Record<string, ScenarioJson>>();
   for (const h of workspace.hypotheses) {
@@ -189,6 +192,144 @@ export function ReviewWorkspacePane({
 
   return (
     <div className="space-y-5">
+      {/* Priority Top Banner 1: Active Contradictions Blocking Approval (M3 / M4) */}
+      {openConflicts.length > 0 && (
+        <motion.section
+          initial={{ opacity: 0, y: -6 }}
+          animate={{ opacity: 1, y: 0 }}
+          aria-labelledby="active-conflict-heading"
+          className="rounded-xl border-2 border-rose-500/60 bg-rose-500/12 p-4 space-y-3 shadow-lg shadow-rose-950/20"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2
+              id="active-conflict-heading"
+              className="text-sm font-bold text-rose-950 dark:text-rose-200 flex items-center gap-2"
+            >
+              <AlertTriangle className="h-4 w-4 text-rose-500 shrink-0" aria-hidden="true" />
+              <span>Active Contradictions Blocking Approval ({openConflicts.length})</span>
+            </h2>
+            <Badge variant="conflict">Unclear • Conflict Flagged</Badge>
+          </div>
+
+          <ul className="space-y-3 text-xs text-rose-950 dark:text-rose-100">
+            {openConflicts.map((cf) => {
+              const evA = evidenceById.get(cf.evidence_a_id);
+              const evB = evidenceById.get(cf.evidence_b_id);
+              return (
+                <li
+                  key={cf.id}
+                  className="space-y-2.5 border-t border-rose-500/30 pt-2.5 first:border-t-0 first:pt-0"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="rounded-xl border border-rose-500/40 bg-[var(--surface-card)] p-3 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] uppercase tracking-wider text-rose-500 font-semibold">
+                          Quote A (Earlier Rule)
+                        </span>
+                        {evA && (
+                          <button
+                            type="button"
+                            onClick={() => onSelectClaim(evA.claimId)}
+                            className="font-mono text-[10px] underline text-rose-500 hover:text-rose-400 cursor-pointer"
+                          >
+                            Highlight [{evA.start}:{evA.end}]
+                          </button>
+                        )}
+                      </div>
+                      <p className="italic">&ldquo;{evA?.clause ?? cf.evidence_a_id}&rdquo;</p>
+                    </div>
+
+                    <div className="rounded-xl border border-rose-500/40 bg-[var(--surface-card)] p-3 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] uppercase tracking-wider text-rose-500 font-semibold">
+                          Quote B (New Rule)
+                        </span>
+                        {evB && (
+                          <button
+                            type="button"
+                            onClick={() => onSelectClaim(evB.claimId)}
+                            className="font-mono text-[10px] underline text-rose-500 hover:text-rose-400 cursor-pointer"
+                          >
+                            Highlight [{evB.start}:{evB.end}]
+                          </button>
+                        )}
+                      </div>
+                      <p className="italic">&ldquo;{evB?.clause ?? cf.evidence_b_id}&rdquo;</p>
+                    </div>
+                  </div>
+                  {cf.resolution_note && (
+                    <p className="text-[11px] text-rose-900 dark:text-rose-200">
+                      {cf.resolution_note}
+                    </p>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </motion.section>
+      )}
+
+      {/* Priority Top Banner 2: 8-Area Scope Change Impact Preview (M4) */}
+      {workspace.proposed_changes.length > 0 && (
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22 }}
+        >
+          <Card aria-labelledby="impact-preview-heading" className="border-indigo-500/45">
+            <CardHeader>
+              <CardTitle id="impact-preview-heading">
+                <Layers className="h-4 w-4 text-indigo-400" aria-hidden="true" />
+                <span>8-Area Impact Preview ({workspace.proposed_changes.length})</span>
+              </CardTitle>
+              <Badge variant="indigo">
+                <Sparkles className="h-3 w-3" aria-hidden="true" />
+                Proposed • Pending Human Approval
+              </Badge>
+            </CardHeader>
+
+            <CardContent className="space-y-4">
+              {workspace.proposed_changes.map((prop) => (
+                <div
+                  key={`${prop.old_claim_id}-${prop.status}`}
+                  className="rounded-xl border border-indigo-500/35 bg-indigo-500/5 p-4 space-y-3.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Badge variant="unclear">Status: {prop.status}</Badge>
+                    <span className="text-[11px] text-[var(--text-muted)]">
+                      Approve baseline to retire only the replaced rule
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5">
+                      <span className="font-semibold text-rose-500 block mb-0.5">
+                        Retires on approval
+                      </span>
+                      <p>{prop.old_rule_text}</p>
+                    </div>
+                    <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2.5">
+                      <span className="font-semibold text-emerald-500 block mb-0.5">New rule</span>
+                      <p>{prop.new_rule_text}</p>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {prop.impact_preview.map((area) => (
+                      <div
+                        key={area.area}
+                        className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3 text-xs space-y-1 transition-colors hover:border-indigo-400/45"
+                      >
+                        <p className="font-semibold text-[var(--text-primary)]">{area.area}</p>
+                        <p className="text-[var(--text-muted)] leading-relaxed">{area.impact}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        </motion.div>
+      )}
+
       {/* 1. Extracted Review / Audited Claims */}
       <motion.div
         initial={{ opacity: 0, y: 10 }}
@@ -245,7 +386,7 @@ export function ReviewWorkspacePane({
                                   </code>
                                   {firstEv && (
                                     <span
-                                      className="font-mono text-[11px] rounded border border-[var(--border-subtle)] px-1.5 py-0.5 opacity-70 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
+                                      className="font-mono text-[11px] rounded border border-[var(--border-subtle)] px-1.5 py-0.5 opacity-60 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
                                       title={`UTF-32 offset [${firstEv.start}:${firstEv.end}]`}
                                     >
                                       @{firstEv.start}–{firstEv.end}
@@ -394,7 +535,7 @@ export function ReviewWorkspacePane({
               <GitBranch className="h-4 w-4 text-indigo-400" aria-hidden="true" />
               <span>Scope Divergence (Hypotheses Only)</span>
             </CardTitle>
-            <Badge variant="indigo">Never copied to brief or baseline</Badge>
+            <Badge variant="indigo">Hypothetical Only • Never Copied to Baseline</Badge>
           </CardHeader>
           <CardContent>
             {hypothesesByDecision.size === 0 ? (
@@ -478,7 +619,7 @@ export function ReviewWorkspacePane({
       <motion.div
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.22, delay: 0.14 }}
+        transition={{ duration: 0.22, delay: 0.12 }}
       >
         <Card aria-labelledby="questions-heading">
           <CardHeader>
@@ -486,18 +627,7 @@ export function ReviewWorkspacePane({
               <MessageCircleQuestion className="h-4 w-4 text-indigo-400" aria-hidden="true" />
               <span>Ranked Client Questions ({workspace.questions.length} / 5 max)</span>
             </CardTitle>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void onCopyQuestions()}
-            >
-              {questionsCopied ? (
-                <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-              ) : (
-                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              <span>Copy Questions</span>
-            </Button>
+            <Badge variant="neutral">Prioritized by Impact</Badge>
           </CardHeader>
 
           <CardContent>
@@ -559,17 +689,12 @@ export function ReviewWorkspacePane({
         </Card>
       </motion.div>
 
-      {/* 5 & 6. Readiness, Checklist, To Be Confirmed, Impact Preview, Simulator, Version Timeline & Diff */}
+      {/* 5 & 6. Readiness, Checklist, To Be Confirmed, Simulator, Version Timeline & Diff */}
       <Phase10Panels
         workspace={workspace}
         onSelectClaim={onSelectClaim}
         onSimulate={onSimulate}
         onDiffVersions={onDiffVersions}
-        onOpenApprovalModal={onOpenApprovalModal}
-        canApprove={canApprove}
-        nextVersionNumber={nextVersionNumber}
-        onCopyBrief={onCopyBrief}
-        onCopyChecklist={onCopyChecklist}
         onAnnounce={onAnnounce}
         onToast={onToast}
       />

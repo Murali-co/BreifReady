@@ -4,6 +4,9 @@ import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import { MotionConfig, motion } from "framer-motion";
 import {
   ArrowUpRight,
+  Check,
+  ClipboardCheck,
+  Copy,
   Eraser,
   FileText,
   Lock,
@@ -31,6 +34,7 @@ import { redactSensitiveText } from "@/lib/redact";
 import { MessageHighlightsPane } from "@/components/MessageHighlightsPane";
 import { ReviewWorkspacePane } from "@/components/ReviewWorkspacePane";
 import { TopNavHeader } from "@/components/TopNavHeader";
+import { WorkflowStepper } from "@/components/WorkflowStepper";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -371,6 +375,8 @@ export function BriefWorkspace({ dimensions }: BriefWorkspaceProps) {
         hasWorkspace={Boolean(workspace)}
         holdEstimate={workspace?.hold_estimate ?? false}
         blockersCount={workspace?.blockers_count ?? 0}
+        activeConflictsCount={activeConflictsCount}
+        hasProposedChange={pendingProposedChanges.length > 0}
         runMode={workspace?.latest_run?.mode}
         isVerifiedLive={workspace?.is_verified_live}
         dimensions={dimensions}
@@ -400,6 +406,18 @@ export function BriefWorkspace({ dimensions }: BriefWorkspaceProps) {
             </Badge>
           )}
         </section>
+
+        {/* Official 5-Stage Workflow Progress */}
+        <WorkflowStepper
+          hasWorkspace={Boolean(workspace)}
+          messageCount={workspace?.messages.length ?? 0}
+          hasQuestionsOrDivergence={
+            Boolean(workspace && (workspace.questions.length > 0 || workspace.hypotheses.length > 0))
+          }
+          hasActiveConflict={activeConflictsCount > 0}
+          hasProposedChange={pendingProposedChanges.length > 0}
+          latestVersionNumber={latestVersionNumber}
+        />
 
         {/* First-use Data Consent Notice */}
         {consentHydrated && !consentAccepted && (
@@ -646,6 +664,63 @@ export function BriefWorkspace({ dimensions }: BriefWorkspaceProps) {
           </Card>
         )}
 
+        {/* Prominent Export & Baseline Action Bar */}
+        {workspace && !submitting && (
+          <section
+            aria-label="Export and approval actions"
+            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)]/95 px-4 py-3 shadow-[var(--shadow-card)] backdrop-blur-md flex flex-wrap items-center justify-between gap-3"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void copyText("Brief", formatBriefText(workspace))}
+              >
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Copy Brief</span>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void copyText("Checklist", formatChecklistText(workspace))}
+              >
+                <ClipboardCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Copy Checklist</span>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void handleCopyQuestions()}
+              >
+                {questionsCopied ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>Copy Questions</span>
+              </Button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {activeConflictsCount > 0 && pendingProposedChanges.length === 0 && (
+                <Badge variant="conflict">Blocked by active conflict</Badge>
+              )}
+              {activeConflictsCount > 0 && pendingProposedChanges.length > 0 && (
+                <Badge variant="indigo">Includes M4 Proposed resolution</Badge>
+              )}
+              <Button
+                variant="emerald"
+                size="md"
+                onClick={openApprovalModal}
+                disabled={!canApprove}
+              >
+                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                <span>Approve Baseline v{nextVersionNumber}</span>
+              </Button>
+            </div>
+          </section>
+        )}
+
         {/* Loading Skeleton during initial or follow-up analysis */}
         {(submitting || replySubmitting) && <WorkspaceSkeleton />}
 
@@ -668,13 +743,6 @@ export function BriefWorkspace({ dimensions }: BriefWorkspaceProps) {
                 onEditClaim={handleEditClaim}
                 onSimulate={handleSimulate}
                 onDiffVersions={handleDiffVersions}
-                onCopyQuestions={handleCopyQuestions}
-                questionsCopied={questionsCopied}
-                onOpenApprovalModal={openApprovalModal}
-                canApprove={canApprove}
-                nextVersionNumber={nextVersionNumber}
-                onCopyBrief={() => copyText("Brief", formatBriefText(workspace))}
-                onCopyChecklist={() => copyText("Checklist", formatChecklistText(workspace))}
                 onAnnounce={setStatusMessage}
                 onToast={pushToast}
               />
