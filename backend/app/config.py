@@ -24,6 +24,13 @@ class Settings(BaseSettings):
     gemini_fallback_model: str = "gemini-2.5-flash"
     nli_model_path: str = "./models/nli-deberta-v3-small-onnx"
     llm_mode: Literal["live", "replay", "off"] = "off"
+    rate_limit_per_minute: int = 120
+    max_request_bytes: int = 65536
+    project_token_ttl_days: int = 30
+
+    def cors_origins(self) -> list[str]:
+        """Parse comma-separated CORS allowlist."""
+        return [origin.strip() for origin in self.frontend_origin.split(",") if origin.strip()]
 
 
 @lru_cache(maxsize=1)

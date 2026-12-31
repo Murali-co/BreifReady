@@ -219,14 +219,15 @@ def contradicts_exclusion(
                 )
 
             if nli is not None and nli.is_available:
-                premise = excl.evidence.full_clause if excl.evidence else excl.claim_text
-                hypothesis = f"The system includes {chunk.strip('.')}."
-                pred = nli.predict(premise, hypothesis)
-                if pred.label == "contradiction" and pred.score >= 0.70:
-                    return (
-                        f"Scenario {scenario.tier} NLI-contradicts exclusion "
-                        f"{excl.claim_text!r} ({pred.score:.2f})."
-                    )
+                excluded_subject = _NEG_PREFIX_RE.sub("", excl.claim_text).strip(" .")
+                if excluded_subject:
+                    hypothesis = f"This includes {excluded_subject}."
+                    pred = nli.predict(chunk, hypothesis)
+                    if pred.label == "entailment" and pred.score >= 0.70:
+                        return (
+                            f"Scenario {scenario.tier} NLI-contradicts exclusion "
+                            f"{excl.claim_text!r} ({pred.score:.2f})."
+                        )
     return None
 
 
