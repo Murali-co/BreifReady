@@ -34,3 +34,9 @@ frontend/playwright-report/
 /PEC.md
 backend/models/
 models/
+
+# Markdown docs (only README files are tracked in git)
+*.md
+!README.md
+!**/README.md
+*.zip
