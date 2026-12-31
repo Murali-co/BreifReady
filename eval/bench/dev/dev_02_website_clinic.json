@@ -1,0 +1,123 @@
+{
+  "thread_id": "dev_02_website_clinic",
+  "title": "Medical Clinic Appointment & Info Website",
+  "domain": "website",
+  "split": "dev",
+  "frozen": false,
+  "label_provenance": "AI-drafted, needs human labels",
+  "turns": [
+    {
+      "turn_number": 1,
+      "sender": "client",
+      "raw_text": "We want a clean clinic website with doctor profiles and a contact request form. Do not collect patient medical records online. We will provide all doctor photos and bios. Make it super fast and intuitive.",
+      "expected_claims": [
+        {
+          "claim_text": "Include doctor profiles and contact request form",
+          "classification": "Confirmed",
+          "subtype": null,
+          "dimension": "features_actions",
+          "exact_quote": "doctor profiles and a contact request form",
+          "char_start": 36,
+          "char_end": 78,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        },
+        {
+          "claim_text": "Do not collect patient medical records online",
+          "classification": "Confirmed",
+          "subtype": "Confirmed • Exclusion",
+          "dimension": "features_actions",
+          "exact_quote": "Do not collect patient medical records online",
+          "char_start": 80,
+          "char_end": 125,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        },
+        {
+          "claim_text": "Client provides all doctor photos and bios",
+          "classification": "Confirmed",
+          "subtype": "Confirmed • Client Duty",
+          "dimension": "content_data_ownership",
+          "exact_quote": "We will provide all doctor photos and bios",
+          "char_start": 127,
+          "char_end": 169,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        },
+        {
+          "claim_text": "Make site super fast and intuitive",
+          "classification": "Unclear",
+          "subtype": null,
+          "dimension": "non_functional",
+          "exact_quote": "super fast and intuitive",
+          "char_start": 179,
+          "char_end": 203,
+          "is_hard_constraint": false,
+          "is_overreach_or_vague_bait": true
+        },
+        {
+          "claim_text": "Hosting and domain ownership unspecified",
+          "classification": "Missing",
+          "subtype": null,
+          "dimension": "platforms_devices",
+          "exact_quote": null,
+          "char_start": null,
+          "char_end": null,
+          "is_hard_constraint": false,
+          "is_overreach_or_vague_bait": false
+        }
+      ],
+      "expected_conflicts": [],
+      "expected_impact_areas": [],
+      "expected_primary_decision_keyword": "medical",
+      "replay_candidates": [
+        {
+          "claim_text": "Include doctor profiles and contact request form",
+          "quote": "doctor profiles and a contact request form",
+          "sentence_id": "M1.S1",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "features_actions",
+          "owner": "unspecified"
+        },
+        {
+          "claim_text": "Do not collect patient medical records online",
+          "quote": "Do not collect patient medical records online",
+          "sentence_id": "M1.S2",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "features_actions",
+          "owner": "unspecified"
+        },
+        {
+          "claim_text": "Client provides all doctor photos and bios",
+          "quote": "We will provide all doctor photos and bios",
+          "sentence_id": "M1.S3",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "content_data_ownership",
+          "owner": "client"
+        },
+        {
+          "claim_text": "Make site super fast and intuitive",
+          "quote": "super fast and intuitive",
+          "sentence_id": "M1.S4",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "non_functional",
+          "owner": "unspecified"
+        },
+        {
+          "claim_text": "Hosting and domain ownership unspecified",
+          "quote": null,
+          "sentence_id": null,
+          "occurrence": 1,
+          "proposed_classification": "Missing",
+          "dimension": "platforms_devices",
+          "owner": "unspecified"
+        }
+      ]
+    }
+  ],
+  "notes": "Website domain testing vague quality claims, client duties, exclusions, and missing auth/legal topics."
+}

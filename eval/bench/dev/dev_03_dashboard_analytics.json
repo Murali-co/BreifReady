@@ -1,0 +1,103 @@
+{
+  "thread_id": "dev_03_dashboard_analytics",
+  "title": "Executive Revenue Analytics Dashboard",
+  "domain": "dashboard",
+  "split": "dev",
+  "frozen": false,
+  "label_provenance": "AI-drafted, needs human labels",
+  "turns": [
+    {
+      "turn_number": 1,
+      "sender": "client",
+      "raw_text": "Build an executive KPI dashboard showing daily revenue and churn charts from Postgres. No CSV export in phase 1. Your team owns the staging database credentials. Needs seamless enterprise experience.",
+      "expected_claims": [
+        {
+          "claim_text": "Show daily revenue and churn charts from Postgres",
+          "classification": "Confirmed",
+          "subtype": null,
+          "dimension": "features_actions",
+          "exact_quote": "daily revenue and churn charts from Postgres",
+          "char_start": 41,
+          "char_end": 85,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        },
+        {
+          "claim_text": "No CSV export in phase 1",
+          "classification": "Confirmed",
+          "subtype": "Confirmed • Exclusion",
+          "dimension": "features_actions",
+          "exact_quote": "No CSV export in phase 1",
+          "char_start": 87,
+          "char_end": 111,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        },
+        {
+          "claim_text": "Needs seamless enterprise experience",
+          "classification": "Unclear",
+          "subtype": null,
+          "dimension": "non_functional",
+          "exact_quote": "seamless enterprise experience",
+          "char_start": 168,
+          "char_end": 198,
+          "is_hard_constraint": false,
+          "is_overreach_or_vague_bait": true
+        },
+        {
+          "claim_text": "Role-based dashboard access missing",
+          "classification": "Missing",
+          "subtype": null,
+          "dimension": "users_roles",
+          "exact_quote": null,
+          "char_start": null,
+          "char_end": null,
+          "is_hard_constraint": false,
+          "is_overreach_or_vague_bait": false
+        }
+      ],
+      "expected_conflicts": [],
+      "expected_impact_areas": [],
+      "expected_primary_decision_keyword": "export",
+      "replay_candidates": [
+        {
+          "claim_text": "Show daily revenue and churn charts from Postgres",
+          "quote": "daily revenue and churn charts from Postgres",
+          "sentence_id": "M1.S1",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "features_actions",
+          "owner": "unspecified"
+        },
+        {
+          "claim_text": "No CSV export in phase 1",
+          "quote": "No CSV export in phase 1",
+          "sentence_id": "M1.S2",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "features_actions",
+          "owner": "unspecified"
+        },
+        {
+          "claim_text": "Needs seamless enterprise experience",
+          "quote": "seamless enterprise experience",
+          "sentence_id": "M1.S4",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "non_functional",
+          "owner": "unspecified"
+        },
+        {
+          "claim_text": "Role-based dashboard access missing",
+          "quote": null,
+          "sentence_id": null,
+          "occurrence": 1,
+          "proposed_classification": "Missing",
+          "dimension": "users_roles",
+          "owner": "unspecified"
+        }
+      ]
+    }
+  ],
+  "notes": "Dashboard domain testing negation, overreach bait, and client-owned warehouse dependency."
+}

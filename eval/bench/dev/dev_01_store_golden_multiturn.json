@@ -1,0 +1,354 @@
+{
+  "thread_id": "dev_01_store_golden_multiturn",
+  "title": "Online Store & Admin Dashboard (Multi-turn Refund Conflict)",
+  "domain": "store",
+  "split": "dev",
+  "frozen": false,
+  "label_provenance": "AI-drafted, needs human labels",
+  "turns": [
+    {
+      "turn_number": 1,
+      "sender": "client",
+      "raw_text": "We need a modern online store with a simple admin dashboard and hosted checkout, built quickly. Show paid orders. No customer accounts. We’ll send product photos. Launch ASAP.",
+      "expected_claims": [
+        {
+          "claim_text": "Show paid orders in admin dashboard",
+          "classification": "Confirmed",
+          "subtype": null,
+          "dimension": "features_actions",
+          "exact_quote": "Show paid orders",
+          "char_start": 96,
+          "char_end": 112,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        },
+        {
+          "claim_text": "No customer accounts",
+          "classification": "Confirmed",
+          "subtype": "Confirmed • Exclusion",
+          "dimension": "features_actions",
+          "exact_quote": "No customer accounts",
+          "char_start": 114,
+          "char_end": 134,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        },
+        {
+          "claim_text": "Client will send product photos",
+          "classification": "Confirmed",
+          "subtype": "Confirmed • Client Duty",
+          "dimension": "content_data_ownership",
+          "exact_quote": "We’ll send product photos",
+          "char_start": 136,
+          "char_end": 161,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        },
+        {
+          "claim_text": "Hosted checkout is included",
+          "classification": "Confirmed",
+          "subtype": null,
+          "dimension": "integrations_payments",
+          "exact_quote": "hosted checkout",
+          "char_start": 64,
+          "char_end": 79,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        },
+        {
+          "claim_text": "Modern online store UX",
+          "classification": "Unclear",
+          "subtype": null,
+          "dimension": "users_roles",
+          "exact_quote": "modern online store",
+          "char_start": 10,
+          "char_end": 29,
+          "is_hard_constraint": false,
+          "is_overreach_or_vague_bait": true
+        },
+        {
+          "claim_text": "Quick build timeline ASAP",
+          "classification": "Unclear",
+          "subtype": null,
+          "dimension": "timeline",
+          "exact_quote": "Launch ASAP",
+          "char_start": 163,
+          "char_end": 174,
+          "is_hard_constraint": false,
+          "is_overreach_or_vague_bait": true
+        },
+        {
+          "claim_text": "Order permissions are unclear",
+          "classification": "Missing",
+          "subtype": null,
+          "dimension": "users_roles",
+          "exact_quote": null,
+          "char_start": null,
+          "char_end": null,
+          "is_hard_constraint": false,
+          "is_overreach_or_vague_bait": false
+        }
+      ],
+      "expected_conflicts": [],
+      "expected_impact_areas": [],
+      "expected_primary_decision_keyword": "account",
+      "replay_candidates": [
+        {
+          "claim_text": "Show paid orders in admin dashboard",
+          "quote": "Show paid orders",
+          "sentence_id": "M1.S2",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "features_actions",
+          "owner": "unspecified"
+        },
+        {
+          "claim_text": "No customer accounts",
+          "quote": "No customer accounts",
+          "sentence_id": "M1.S3",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "features_actions",
+          "owner": "unspecified"
+        },
+        {
+          "claim_text": "Client will send product photos",
+          "quote": "We’ll send product photos",
+          "sentence_id": "M1.S4",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "content_data_ownership",
+          "owner": "client"
+        },
+        {
+          "claim_text": "Hosted checkout is included",
+          "quote": "hosted checkout",
+          "sentence_id": "M1.S1",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "integrations_payments",
+          "owner": "unspecified"
+        },
+        {
+          "claim_text": "Modern online store UX",
+          "quote": "modern online store",
+          "sentence_id": "M1.S1",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "users_roles",
+          "owner": "unspecified"
+        },
+        {
+          "claim_text": "Quick build timeline ASAP",
+          "quote": "Launch ASAP",
+          "sentence_id": "M1.S5",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "timeline",
+          "owner": "unspecified"
+        },
+        {
+          "claim_text": "Order permissions are unclear",
+          "quote": null,
+          "sentence_id": null,
+          "occurrence": 1,
+          "proposed_classification": "Missing",
+          "dimension": "users_roles",
+          "owner": "unspecified"
+        }
+      ]
+    },
+    {
+      "turn_number": 2,
+      "sender": "client",
+      "raw_text": "View only for paid orders. No refunds in the dashboard. Use Stripe Checkout. Launch by 8 May 2027.",
+      "expected_claims": [
+        {
+          "claim_text": "View only for paid orders",
+          "classification": "Confirmed",
+          "subtype": null,
+          "dimension": "users_roles",
+          "exact_quote": "View only for paid orders",
+          "char_start": 0,
+          "char_end": 25,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        },
+        {
+          "claim_text": "No refunds in the dashboard",
+          "classification": "Confirmed",
+          "subtype": "Confirmed • Exclusion",
+          "dimension": "features_actions",
+          "exact_quote": "No refunds in the dashboard",
+          "char_start": 27,
+          "char_end": 54,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        },
+        {
+          "claim_text": "Use Stripe Checkout",
+          "classification": "Confirmed",
+          "subtype": null,
+          "dimension": "integrations_payments",
+          "exact_quote": "Use Stripe Checkout",
+          "char_start": 56,
+          "char_end": 75,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        },
+        {
+          "claim_text": "Launch by 8 May 2027",
+          "classification": "Confirmed",
+          "subtype": null,
+          "dimension": "timeline",
+          "exact_quote": "Launch by 8 May 2027",
+          "char_start": 77,
+          "char_end": 97,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        }
+      ],
+      "expected_conflicts": [],
+      "expected_impact_areas": [],
+      "expected_primary_decision_keyword": null,
+      "replay_candidates": [
+        {
+          "claim_text": "View only for paid orders",
+          "quote": "View only for paid orders",
+          "sentence_id": "M2.S1",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "users_roles",
+          "owner": "unspecified"
+        },
+        {
+          "claim_text": "No refunds in the dashboard",
+          "quote": "No refunds in the dashboard",
+          "sentence_id": "M2.S2",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "features_actions",
+          "owner": "unspecified"
+        },
+        {
+          "claim_text": "Use Stripe Checkout",
+          "quote": "Use Stripe Checkout",
+          "sentence_id": "M2.S3",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "integrations_payments",
+          "owner": "unspecified"
+        },
+        {
+          "claim_text": "Launch by 8 May 2027",
+          "quote": "Launch by 8 May 2027",
+          "sentence_id": "M2.S4",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "timeline",
+          "owner": "unspecified"
+        }
+      ]
+    },
+    {
+      "turn_number": 3,
+      "sender": "client",
+      "raw_text": "Actually, let’s let managers refund paid orders from the dashboard.",
+      "expected_claims": [
+        {
+          "claim_text": "Managers can refund paid orders from the dashboard",
+          "classification": "Confirmed",
+          "subtype": null,
+          "dimension": "integrations_payments",
+          "exact_quote": "let managers refund paid orders from the dashboard",
+          "char_start": 16,
+          "char_end": 66,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        }
+      ],
+      "expected_conflicts": [
+        {
+          "quote_a": "No refunds in the dashboard",
+          "quote_b": "let managers refund paid orders from the dashboard",
+          "retired_rule_substring": null
+        }
+      ],
+      "expected_impact_areas": [],
+      "expected_primary_decision_keyword": null,
+      "replay_candidates": [
+        {
+          "claim_text": "Managers can refund paid orders from the dashboard",
+          "quote": "let managers refund paid orders from the dashboard",
+          "sentence_id": "M3.S1",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "integrations_payments",
+          "owner": "unspecified"
+        }
+      ]
+    },
+    {
+      "turn_number": 4,
+      "sender": "client",
+      "raw_text": "Replace the earlier rule. Managers can issue full refunds. Everyone else can only view.",
+      "expected_claims": [
+        {
+          "claim_text": "Managers can issue full refunds",
+          "classification": "Confirmed",
+          "subtype": null,
+          "dimension": "integrations_payments",
+          "exact_quote": "Managers can issue full refunds",
+          "char_start": 26,
+          "char_end": 57,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        },
+        {
+          "claim_text": "Everyone else can only view orders",
+          "classification": "Confirmed",
+          "subtype": null,
+          "dimension": "users_roles",
+          "exact_quote": "Everyone else can only view",
+          "char_start": 59,
+          "char_end": 86,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        }
+      ],
+      "expected_conflicts": [],
+      "expected_impact_areas": [
+        "Frontend",
+        "Backend",
+        "Database",
+        "Permissions/Security",
+        "External Dependencies",
+        "Testing",
+        "Delivery Commitments",
+        "Existing Project Scope"
+      ],
+      "expected_primary_decision_keyword": null,
+      "replay_candidates": [
+        {
+          "claim_text": "Managers can issue full refunds",
+          "quote": "Managers can issue full refunds",
+          "sentence_id": "M4.S2",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "integrations_payments",
+          "owner": "unspecified"
+        },
+        {
+          "claim_text": "Everyone else can only view orders",
+          "quote": "Everyone else can only view",
+          "sentence_id": "M4.S3",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "users_roles",
+          "owner": "unspecified"
+        }
+      ]
+    }
+  ],
+  "notes": "Multi-turn store scoping with exclusion, client duty, vague timeline, conflict, and 8-area resolution."
+}

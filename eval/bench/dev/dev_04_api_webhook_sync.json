@@ -1,0 +1,193 @@
+{
+  "thread_id": "dev_04_api_webhook_sync",
+  "title": "Inventory Webhook & ERP Sync API",
+  "domain": "api",
+  "split": "dev",
+  "frozen": false,
+  "label_provenance": "AI-drafted, needs human labels",
+  "turns": [
+    {
+      "turn_number": 1,
+      "sender": "client",
+      "raw_text": "We need a REST endpoint to receive inventory updates from our ERP. Do not accept webhooks without signature checks. Exclude batch XML uploads. Client will share sandbox API keys. Make updates near real-time.",
+      "expected_claims": [
+        {
+          "claim_text": "REST endpoint receives inventory updates from ERP",
+          "classification": "Confirmed",
+          "subtype": null,
+          "dimension": "integrations_payments",
+          "exact_quote": "REST endpoint to receive inventory updates from our ERP",
+          "char_start": 10,
+          "char_end": 65,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        },
+        {
+          "claim_text": "Exclude batch XML uploads",
+          "classification": "Confirmed",
+          "subtype": "Confirmed • Exclusion",
+          "dimension": "features_actions",
+          "exact_quote": "Exclude batch XML uploads",
+          "char_start": 116,
+          "char_end": 141,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        },
+        {
+          "claim_text": "Client will share sandbox API keys",
+          "classification": "Confirmed",
+          "subtype": "Confirmed • Client Duty",
+          "dimension": "content_data_ownership",
+          "exact_quote": "Client will share sandbox API keys",
+          "char_start": 143,
+          "char_end": 177,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        },
+        {
+          "claim_text": "Near real-time update latency",
+          "classification": "Unclear",
+          "subtype": null,
+          "dimension": "non_functional",
+          "exact_quote": "near real-time",
+          "char_start": 192,
+          "char_end": 206,
+          "is_hard_constraint": false,
+          "is_overreach_or_vague_bait": true
+        }
+      ],
+      "expected_conflicts": [],
+      "expected_impact_areas": [],
+      "expected_primary_decision_keyword": "webhook",
+      "replay_candidates": [
+        {
+          "claim_text": "REST endpoint receives inventory updates from ERP",
+          "quote": "REST endpoint to receive inventory updates from our ERP",
+          "sentence_id": "M1.S1",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "integrations_payments",
+          "owner": "unspecified"
+        },
+        {
+          "claim_text": "Exclude batch XML uploads",
+          "quote": "Exclude batch XML uploads",
+          "sentence_id": "M1.S3",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "features_actions",
+          "owner": "unspecified"
+        },
+        {
+          "claim_text": "Client will share sandbox API keys",
+          "quote": "Client will share sandbox API keys",
+          "sentence_id": "M1.S4",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "content_data_ownership",
+          "owner": "client"
+        },
+        {
+          "claim_text": "Near real-time update latency",
+          "quote": "near real-time",
+          "sentence_id": "M1.S5",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "non_functional",
+          "owner": "unspecified"
+        }
+      ]
+    },
+    {
+      "turn_number": 2,
+      "sender": "client",
+      "raw_text": "Only allow JSON payloads. Do not retry failed webhooks automatically.",
+      "expected_claims": [
+        {
+          "claim_text": "Only allow JSON payloads",
+          "classification": "Confirmed",
+          "subtype": null,
+          "dimension": "content_data_ownership",
+          "exact_quote": "Only allow JSON payloads",
+          "char_start": 0,
+          "char_end": 24,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        },
+        {
+          "claim_text": "Do not retry failed webhooks automatically",
+          "classification": "Confirmed",
+          "subtype": "Confirmed • Exclusion",
+          "dimension": "features_actions",
+          "exact_quote": "Do not retry failed webhooks automatically",
+          "char_start": 26,
+          "char_end": 68,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        }
+      ],
+      "expected_conflicts": [],
+      "expected_impact_areas": [],
+      "expected_primary_decision_keyword": null,
+      "replay_candidates": [
+        {
+          "claim_text": "Only allow JSON payloads",
+          "quote": "Only allow JSON payloads",
+          "sentence_id": "M2.S1",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "content_data_ownership",
+          "owner": "unspecified"
+        },
+        {
+          "claim_text": "Do not retry failed webhooks automatically",
+          "quote": "Do not retry failed webhooks automatically",
+          "sentence_id": "M2.S2",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "features_actions",
+          "owner": "unspecified"
+        }
+      ]
+    },
+    {
+      "turn_number": 3,
+      "sender": "client",
+      "raw_text": "Actually, retry failed webhooks automatically up to 3 times.",
+      "expected_claims": [
+        {
+          "claim_text": "Retry failed webhooks automatically up to 3 times",
+          "classification": "Confirmed",
+          "subtype": null,
+          "dimension": "integrations_payments",
+          "exact_quote": "retry failed webhooks automatically up to 3 times",
+          "char_start": 10,
+          "char_end": 59,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        }
+      ],
+      "expected_conflicts": [
+        {
+          "quote_a": "Do not retry failed webhooks automatically",
+          "quote_b": "retry failed webhooks automatically up to 3 times",
+          "retired_rule_substring": null
+        }
+      ],
+      "expected_impact_areas": [],
+      "expected_primary_decision_keyword": null,
+      "replay_candidates": [
+        {
+          "claim_text": "Retry failed webhooks automatically up to 3 times",
+          "quote": "retry failed webhooks automatically up to 3 times",
+          "sentence_id": "M3.S1",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "integrations_payments",
+          "owner": "unspecified"
+        }
+      ]
+    }
+  ],
+  "notes": "API domain testing double negative phrasing, vague latency, and M2->M3 contradiction."
+}

@@ -1,0 +1,367 @@
+{
+  "benchmark_name": "FreelanceScopeBench",
+  "version": "0.1.0",
+  "total_threads_target": 40,
+  "slots": [
+    {
+      "slot_id": "website_dev_01",
+      "domain": "website",
+      "split": "dev",
+      "status": "drafted",
+      "frozen": false,
+      "label_provenance": "AI-drafted, needs human labels",
+      "thread_file": "dev/dev_02_website_clinic.json"
+    },
+    {
+      "slot_id": "website_dev_02",
+      "domain": "website",
+      "split": "dev",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "website_dev_03",
+      "domain": "website",
+      "split": "dev",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "website_test_01",
+      "domain": "website",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "website_test_02",
+      "domain": "website",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "website_test_03",
+      "domain": "website",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "website_test_04",
+      "domain": "website",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "website_test_05",
+      "domain": "website",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "website_test_06",
+      "domain": "website",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "website_test_07",
+      "domain": "website",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "store_dev_01",
+      "domain": "store",
+      "split": "dev",
+      "status": "drafted",
+      "frozen": false,
+      "label_provenance": "AI-drafted, needs human labels",
+      "thread_file": "dev/dev_01_store_golden_multiturn.json"
+    },
+    {
+      "slot_id": "store_dev_02",
+      "domain": "store",
+      "split": "dev",
+      "status": "drafted",
+      "frozen": false,
+      "label_provenance": "AI-drafted, needs human labels",
+      "thread_file": "dev/dev_05_store_b2b_wholesale.json"
+    },
+    {
+      "slot_id": "store_dev_03",
+      "domain": "store",
+      "split": "dev",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "store_test_01",
+      "domain": "store",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "store_test_02",
+      "domain": "store",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "store_test_03",
+      "domain": "store",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "store_test_04",
+      "domain": "store",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "store_test_05",
+      "domain": "store",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "store_test_06",
+      "domain": "store",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "store_test_07",
+      "domain": "store",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "dashboard_dev_01",
+      "domain": "dashboard",
+      "split": "dev",
+      "status": "drafted",
+      "frozen": false,
+      "label_provenance": "AI-drafted, needs human labels",
+      "thread_file": "dev/dev_03_dashboard_analytics.json"
+    },
+    {
+      "slot_id": "dashboard_dev_02",
+      "domain": "dashboard",
+      "split": "dev",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "dashboard_dev_03",
+      "domain": "dashboard",
+      "split": "dev",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "dashboard_test_01",
+      "domain": "dashboard",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "dashboard_test_02",
+      "domain": "dashboard",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "dashboard_test_03",
+      "domain": "dashboard",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "dashboard_test_04",
+      "domain": "dashboard",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "dashboard_test_05",
+      "domain": "dashboard",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "dashboard_test_06",
+      "domain": "dashboard",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "dashboard_test_07",
+      "domain": "dashboard",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "api_dev_01",
+      "domain": "api",
+      "split": "dev",
+      "status": "drafted",
+      "frozen": false,
+      "label_provenance": "AI-drafted, needs human labels",
+      "thread_file": "dev/dev_04_api_webhook_sync.json"
+    },
+    {
+      "slot_id": "api_dev_02",
+      "domain": "api",
+      "split": "dev",
+      "status": "drafted",
+      "frozen": false,
+      "label_provenance": "AI-drafted, needs human labels",
+      "thread_file": "dev/dev_06_api_auth_gateway.json"
+    },
+    {
+      "slot_id": "api_dev_03",
+      "domain": "api",
+      "split": "dev",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "api_test_01",
+      "domain": "api",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "api_test_02",
+      "domain": "api",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "api_test_03",
+      "domain": "api",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "api_test_04",
+      "domain": "api",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "api_test_05",
+      "domain": "api",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "api_test_06",
+      "domain": "api",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    },
+    {
+      "slot_id": "api_test_07",
+      "domain": "api",
+      "split": "test",
+      "status": "awaiting_human_authoring_and_freeze",
+      "frozen": false,
+      "label_provenance": null,
+      "thread_file": null
+    }
+  ]
+}

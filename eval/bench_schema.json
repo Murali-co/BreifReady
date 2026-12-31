@@ -1,0 +1,455 @@
+{
+  "manifest_schema": {
+    "$defs": {
+      "BenchSlot": {
+        "description": "Slot entry in the canonical 40-thread FreelanceScopeBench manifest.",
+        "properties": {
+          "slot_id": {
+            "minLength": 1,
+            "title": "Slot Id",
+            "type": "string"
+          },
+          "domain": {
+            "enum": [
+              "website",
+              "store",
+              "dashboard",
+              "api"
+            ],
+            "title": "Domain",
+            "type": "string"
+          },
+          "split": {
+            "enum": [
+              "dev",
+              "test"
+            ],
+            "title": "Split",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "drafted",
+              "awaiting_human_authoring_and_freeze"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "frozen": {
+            "default": false,
+            "title": "Frozen",
+            "type": "boolean"
+          },
+          "label_provenance": {
+            "anyOf": [
+              {
+                "enum": [
+                  "AI-drafted, needs human labels",
+                  "human-labeled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Label Provenance"
+          },
+          "thread_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Thread File"
+          }
+        },
+        "required": [
+          "slot_id",
+          "domain",
+          "split",
+          "status"
+        ],
+        "title": "BenchSlot",
+        "type": "object"
+      }
+    },
+    "description": "Canonical 40-thread manifest (10 per domain, 12 dev / 28 test).",
+    "properties": {
+      "benchmark_name": {
+        "default": "FreelanceScopeBench",
+        "title": "Benchmark Name",
+        "type": "string"
+      },
+      "version": {
+        "default": "0.1.0",
+        "title": "Version",
+        "type": "string"
+      },
+      "total_threads_target": {
+        "default": 40,
+        "title": "Total Threads Target",
+        "type": "integer"
+      },
+      "slots": {
+        "items": {
+          "$ref": "#/$defs/BenchSlot"
+        },
+        "title": "Slots",
+        "type": "array"
+      }
+    },
+    "required": [
+      "slots"
+    ],
+    "title": "BenchManifest",
+    "type": "object"
+  },
+  "thread_schema": {
+    "$defs": {
+      "BenchReplayCandidate": {
+        "description": "Recorded candidate extraction entry used for deterministic offline evaluation runs.",
+        "properties": {
+          "claim_text": {
+            "minLength": 1,
+            "title": "Claim Text",
+            "type": "string"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Quote"
+          },
+          "sentence_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Sentence Id"
+          },
+          "occurrence": {
+            "default": 1,
+            "minimum": 1,
+            "title": "Occurrence",
+            "type": "integer"
+          },
+          "proposed_classification": {
+            "enum": [
+              "Confirmed",
+              "Unclear",
+              "Missing"
+            ],
+            "title": "Proposed Classification",
+            "type": "string"
+          },
+          "dimension": {
+            "minLength": 1,
+            "title": "Dimension",
+            "type": "string"
+          },
+          "owner": {
+            "default": "unspecified",
+            "enum": [
+              "client",
+              "builder",
+              "shared",
+              "unspecified"
+            ],
+            "title": "Owner",
+            "type": "string"
+          }
+        },
+        "required": [
+          "claim_text",
+          "proposed_classification",
+          "dimension"
+        ],
+        "title": "BenchReplayCandidate",
+        "type": "object"
+      },
+      "BenchTurn": {
+        "description": "Single immutable message turn in a benchmark thread.",
+        "properties": {
+          "turn_number": {
+            "minimum": 1,
+            "title": "Turn Number",
+            "type": "integer"
+          },
+          "sender": {
+            "default": "client",
+            "enum": [
+              "client",
+              "freelancer"
+            ],
+            "title": "Sender",
+            "type": "string"
+          },
+          "raw_text": {
+            "minLength": 1,
+            "title": "Raw Text",
+            "type": "string"
+          },
+          "expected_claims": {
+            "items": {
+              "$ref": "#/$defs/ExpectedClaimAnnotation"
+            },
+            "title": "Expected Claims",
+            "type": "array"
+          },
+          "expected_conflicts": {
+            "items": {
+              "$ref": "#/$defs/ExpectedConflictPair"
+            },
+            "title": "Expected Conflicts",
+            "type": "array"
+          },
+          "expected_impact_areas": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Expected Impact Areas",
+            "type": "array"
+          },
+          "expected_primary_decision_keyword": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Expected Primary Decision Keyword"
+          },
+          "replay_candidates": {
+            "items": {
+              "$ref": "#/$defs/BenchReplayCandidate"
+            },
+            "title": "Replay Candidates",
+            "type": "array"
+          }
+        },
+        "required": [
+          "turn_number",
+          "raw_text"
+        ],
+        "title": "BenchTurn",
+        "type": "object"
+      },
+      "ExpectedClaimAnnotation": {
+        "description": "Ground-truth scoping claim annotation with exact UTF-32 code-point evidence span.",
+        "properties": {
+          "claim_text": {
+            "minLength": 1,
+            "title": "Claim Text",
+            "type": "string"
+          },
+          "classification": {
+            "enum": [
+              "Confirmed",
+              "Unclear",
+              "Missing"
+            ],
+            "title": "Classification",
+            "type": "string"
+          },
+          "subtype": {
+            "anyOf": [
+              {
+                "enum": [
+                  "Confirmed \u2022 Exclusion",
+                  "Confirmed \u2022 Client Duty",
+                  "Unclear \u2022 Conflict Flagged"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Subtype"
+          },
+          "dimension": {
+            "minLength": 1,
+            "title": "Dimension",
+            "type": "string"
+          },
+          "exact_quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Exact Quote"
+          },
+          "char_start": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Char Start"
+          },
+          "char_end": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Char End"
+          },
+          "is_hard_constraint": {
+            "default": false,
+            "title": "Is Hard Constraint",
+            "type": "boolean"
+          },
+          "is_overreach_or_vague_bait": {
+            "default": false,
+            "title": "Is Overreach Or Vague Bait",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "claim_text",
+          "classification",
+          "dimension"
+        ],
+        "title": "ExpectedClaimAnnotation",
+        "type": "object"
+      },
+      "ExpectedConflictPair": {
+        "description": "Expected contradiction pair across turns anchored by verbatim quote substrings.",
+        "properties": {
+          "quote_a": {
+            "minLength": 1,
+            "title": "Quote A",
+            "type": "string"
+          },
+          "quote_b": {
+            "minLength": 1,
+            "title": "Quote B",
+            "type": "string"
+          },
+          "retired_rule_substring": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Retired Rule Substring"
+          }
+        },
+        "required": [
+          "quote_a",
+          "quote_b"
+        ],
+        "title": "ExpectedConflictPair",
+        "type": "object"
+      }
+    },
+    "description": "Full benchmark thread specification.",
+    "properties": {
+      "thread_id": {
+        "minLength": 1,
+        "title": "Thread Id",
+        "type": "string"
+      },
+      "title": {
+        "minLength": 1,
+        "title": "Title",
+        "type": "string"
+      },
+      "domain": {
+        "enum": [
+          "website",
+          "store",
+          "dashboard",
+          "api"
+        ],
+        "title": "Domain",
+        "type": "string"
+      },
+      "split": {
+        "enum": [
+          "dev",
+          "test"
+        ],
+        "title": "Split",
+        "type": "string"
+      },
+      "frozen": {
+        "default": false,
+        "title": "Frozen",
+        "type": "boolean"
+      },
+      "label_provenance": {
+        "enum": [
+          "AI-drafted, needs human labels",
+          "human-labeled"
+        ],
+        "title": "Label Provenance",
+        "type": "string"
+      },
+      "turns": {
+        "items": {
+          "$ref": "#/$defs/BenchTurn"
+        },
+        "minItems": 1,
+        "title": "Turns",
+        "type": "array"
+      },
+      "notes": {
+        "default": "",
+        "title": "Notes",
+        "type": "string"
+      }
+    },
+    "required": [
+      "thread_id",
+      "title",
+      "domain",
+      "split",
+      "label_provenance",
+      "turns"
+    ],
+    "title": "BenchThread",
+    "type": "object"
+  }
+}

@@ -1,0 +1,202 @@
+{
+  "thread_id": "dev_06_api_auth_gateway",
+  "title": "Partner OAuth & Rate-Limited Gateway API",
+  "domain": "api",
+  "split": "dev",
+  "frozen": false,
+  "label_provenance": "AI-drafted, needs human labels",
+  "turns": [
+    {
+      "turn_number": 1,
+      "sender": "client",
+      "raw_text": "Create an OAuth2 token gateway for external partners with per-client rate limiting. No legacy SOAP endpoints. We will configure the DNS records. Guarantee top-tier reliability.",
+      "expected_claims": [
+        {
+          "claim_text": "OAuth2 token gateway with per-client rate limiting",
+          "classification": "Confirmed",
+          "subtype": null,
+          "dimension": "authentication_access",
+          "exact_quote": "OAuth2 token gateway for external partners with per-client rate limiting",
+          "char_start": 10,
+          "char_end": 82,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        },
+        {
+          "claim_text": "No legacy SOAP endpoints",
+          "classification": "Confirmed",
+          "subtype": "Confirmed • Exclusion",
+          "dimension": "features_actions",
+          "exact_quote": "No legacy SOAP endpoints",
+          "char_start": 84,
+          "char_end": 108,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        },
+        {
+          "claim_text": "Client configures DNS records",
+          "classification": "Confirmed",
+          "subtype": "Confirmed • Client Duty",
+          "dimension": "content_data_ownership",
+          "exact_quote": "We will configure the DNS records",
+          "char_start": 110,
+          "char_end": 143,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        },
+        {
+          "claim_text": "Top-tier reliability SLA",
+          "classification": "Unclear",
+          "subtype": null,
+          "dimension": "budget_revisions_maintenance",
+          "exact_quote": "top-tier reliability",
+          "char_start": 155,
+          "char_end": 175,
+          "is_hard_constraint": false,
+          "is_overreach_or_vague_bait": true
+        }
+      ],
+      "expected_conflicts": [],
+      "expected_impact_areas": [],
+      "expected_primary_decision_keyword": "oauth",
+      "replay_candidates": [
+        {
+          "claim_text": "OAuth2 token gateway with per-client rate limiting",
+          "quote": "OAuth2 token gateway for external partners with per-client rate limiting",
+          "sentence_id": "M1.S1",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "authentication_access",
+          "owner": "unspecified"
+        },
+        {
+          "claim_text": "No legacy SOAP endpoints",
+          "quote": "No legacy SOAP endpoints",
+          "sentence_id": "M1.S2",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "features_actions",
+          "owner": "unspecified"
+        },
+        {
+          "claim_text": "Client configures DNS records",
+          "quote": "We will configure the DNS records",
+          "sentence_id": "M1.S3",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "content_data_ownership",
+          "owner": "client"
+        },
+        {
+          "claim_text": "Top-tier reliability SLA",
+          "quote": "top-tier reliability",
+          "sentence_id": "M1.S4",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "budget_revisions_maintenance",
+          "owner": "unspecified"
+        }
+      ]
+    },
+    {
+      "turn_number": 2,
+      "sender": "client",
+      "raw_text": "Limit API keys to read-only scopes for partner accounts. No webhook callbacks in v1.",
+      "expected_claims": [
+        {
+          "claim_text": "Limit API keys to read-only scopes for partner accounts",
+          "classification": "Confirmed",
+          "subtype": null,
+          "dimension": "authentication_access",
+          "exact_quote": "Limit API keys to read-only scopes for partner accounts",
+          "char_start": 0,
+          "char_end": 55,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        },
+        {
+          "claim_text": "No webhook callbacks in v1",
+          "classification": "Confirmed",
+          "subtype": "Confirmed • Exclusion",
+          "dimension": "features_actions",
+          "exact_quote": "No webhook callbacks in v1",
+          "char_start": 57,
+          "char_end": 83,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        }
+      ],
+      "expected_conflicts": [],
+      "expected_impact_areas": [],
+      "expected_primary_decision_keyword": null,
+      "replay_candidates": [
+        {
+          "claim_text": "Limit API keys to read-only scopes for partner accounts",
+          "quote": "Limit API keys to read-only scopes for partner accounts",
+          "sentence_id": "M2.S1",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "authentication_access",
+          "owner": "unspecified"
+        },
+        {
+          "claim_text": "No webhook callbacks in v1",
+          "quote": "No webhook callbacks in v1",
+          "sentence_id": "M2.S2",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "features_actions",
+          "owner": "unspecified"
+        }
+      ]
+    },
+    {
+      "turn_number": 3,
+      "sender": "client",
+      "raw_text": "Replace the earlier rule. Partners can register webhook callbacks for token expiry.",
+      "expected_claims": [
+        {
+          "claim_text": "Partners can register webhook callbacks for token expiry",
+          "classification": "Confirmed",
+          "subtype": null,
+          "dimension": "integrations_payments",
+          "exact_quote": "Partners can register webhook callbacks for token expiry",
+          "char_start": 26,
+          "char_end": 82,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        }
+      ],
+      "expected_conflicts": [
+        {
+          "quote_a": "No webhook callbacks in v1",
+          "quote_b": "Partners can register webhook callbacks for token expiry",
+          "retired_rule_substring": null
+        }
+      ],
+      "expected_impact_areas": [
+        "Frontend",
+        "Backend",
+        "Database",
+        "Permissions/Security",
+        "External Dependencies",
+        "Testing",
+        "Delivery Commitments",
+        "Existing Project Scope"
+      ],
+      "expected_primary_decision_keyword": null,
+      "replay_candidates": [
+        {
+          "claim_text": "Partners can register webhook callbacks for token expiry",
+          "quote": "Partners can register webhook callbacks for token expiry",
+          "sentence_id": "M3.S2",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "integrations_payments",
+          "owner": "unspecified"
+        }
+      ]
+    }
+  ],
+  "notes": "API domain #2 testing OAuth exclusions, SLA vagueness, and M2 reversal resolution."
+}

@@ -1,0 +1,103 @@
+{
+  "thread_id": "dev_05_store_b2b_wholesale",
+  "title": "B2B Wholesale Ordering Portal",
+  "domain": "store",
+  "split": "dev",
+  "frozen": false,
+  "label_provenance": "AI-drafted, needs human labels",
+  "turns": [
+    {
+      "turn_number": 1,
+      "sender": "client",
+      "raw_text": "We are building a B2B wholesale store with tiered volume pricing and PO invoice numbers. No multi-currency support. We will supply tax exemption PDFs before launch. Delivery must feel effortless.",
+      "expected_claims": [
+        {
+          "claim_text": "Tiered volume pricing and PO invoice numbers",
+          "classification": "Confirmed",
+          "subtype": null,
+          "dimension": "integrations_payments",
+          "exact_quote": "tiered volume pricing and PO invoice numbers",
+          "char_start": 43,
+          "char_end": 87,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        },
+        {
+          "claim_text": "No multi-currency support",
+          "classification": "Confirmed",
+          "subtype": "Confirmed • Exclusion",
+          "dimension": "features_actions",
+          "exact_quote": "No multi-currency support",
+          "char_start": 89,
+          "char_end": 114,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        },
+        {
+          "claim_text": "Client supplies tax exemption PDFs before launch",
+          "classification": "Confirmed",
+          "subtype": "Confirmed • Client Duty",
+          "dimension": "content_data_ownership",
+          "exact_quote": "We will supply tax exemption PDFs before launch",
+          "char_start": 116,
+          "char_end": 163,
+          "is_hard_constraint": true,
+          "is_overreach_or_vague_bait": false
+        },
+        {
+          "claim_text": "Effortless delivery experience",
+          "classification": "Unclear",
+          "subtype": null,
+          "dimension": "non_functional",
+          "exact_quote": "feel effortless",
+          "char_start": 179,
+          "char_end": 194,
+          "is_hard_constraint": false,
+          "is_overreach_or_vague_bait": true
+        }
+      ],
+      "expected_conflicts": [],
+      "expected_impact_areas": [],
+      "expected_primary_decision_keyword": "currency",
+      "replay_candidates": [
+        {
+          "claim_text": "Tiered volume pricing and PO invoice numbers",
+          "quote": "tiered volume pricing and PO invoice numbers",
+          "sentence_id": "M1.S1",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "integrations_payments",
+          "owner": "unspecified"
+        },
+        {
+          "claim_text": "No multi-currency support",
+          "quote": "No multi-currency support",
+          "sentence_id": "M1.S2",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "features_actions",
+          "owner": "unspecified"
+        },
+        {
+          "claim_text": "Client supplies tax exemption PDFs before launch",
+          "quote": "We will supply tax exemption PDFs before launch",
+          "sentence_id": "M1.S3",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "content_data_ownership",
+          "owner": "client"
+        },
+        {
+          "claim_text": "Effortless delivery experience",
+          "quote": "feel effortless",
+          "sentence_id": "M1.S4",
+          "occurrence": 1,
+          "proposed_classification": "Confirmed",
+          "dimension": "non_functional",
+          "owner": "unspecified"
+        }
+      ]
+    }
+  ],
+  "notes": "Store domain #2 with wholesale tax docs client duty and currency exclusion."
+}
