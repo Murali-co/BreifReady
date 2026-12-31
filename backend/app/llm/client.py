@@ -157,6 +157,33 @@ class GenAIInvoker(Protocol):
         """Return (raw_json_text, total_tokens)."""
 
 
+_GEMINI_UNSUPPORTED_SCHEMA_KEYS = frozenset(
+    {
+        "minLength",
+        "maxLength",
+        "minItems",
+        "maxItems",
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+    }
+)
+
+
+def _strip_gemini_schema_constraints(node: Any) -> Any:
+    """Remove length/range bounds that hit Gemini FSM limits; Pydantic validates post-call."""
+    if isinstance(node, dict):
+        return {
+            k: _strip_gemini_schema_constraints(v)
+            for k, v in node.items()
+            if k not in _GEMINI_UNSUPPORTED_SCHEMA_KEYS
+        }
+    if isinstance(node, list):
+        return [_strip_gemini_schema_constraints(item) for item in node]
+    return node
+
+
 class GoogleGenAIInvoker:
     """Real google-genai SDK invoker using async client and structured JSON output."""
 
@@ -173,10 +200,11 @@ class GoogleGenAIInvoker:
         timeout_seconds: float,
     ) -> tuple[str, int]:
         # Per Spec Section 9: do NOT send temperature, top_p, or top_k; no tools.
+        clean_schema = _strip_gemini_schema_constraints(response_schema.model_json_schema())
         config = genai_types.GenerateContentConfig(
             system_instruction=system_instruction,
             response_mime_type="application/json",
-            response_schema=response_schema,
+            response_json_schema=clean_schema,
             http_options=genai_types.HttpOptions(timeout=max(1, int(timeout_seconds * 1000))),
         )
         response = await self._client.aio.models.generate_content(

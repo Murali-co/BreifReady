@@ -326,4 +326,7 @@ async def test_google_genai_invoker_never_sends_sampling_params(
     assert config.top_k is None
     assert config.tools is None
     assert config.response_mime_type == "application/json"
-    assert config.response_schema is SampleSchema
+    assert config.response_schema is None
+    assert isinstance(config.response_json_schema, dict)
+    assert "answer" in config.response_json_schema["properties"]
+    assert "maxItems" not in str(config.response_json_schema)
