@@ -122,12 +122,21 @@ test("full M1-M4 workflow, simulator, checklist, diff, keyboard, 360px layout, a
   await expect(diffOut).toContainText("+ Added");
   await expect(diffOut).toContainText("− Retired / Removed");
 
-  // Axe accessibility scan #2 after M4 + v2 + visual diff
-  const axeM4 = await new AxeBuilder({ page }).analyze();
-  const seriousM4 = axeM4.violations.filter(
+  // Axe accessibility scan #2 after M4 + v2 + visual diff (dark mode default)
+  const axeM4Dark = await new AxeBuilder({ page }).analyze();
+  const seriousM4Dark = axeM4Dark.violations.filter(
     (v) => v.impact === "serious" || v.impact === "critical",
   );
-  expect(seriousM4).toEqual([]);
+  expect(seriousM4Dark).toEqual([]);
+
+  // Toggle to light theme and run axe accessibility scan #3
+  await page.getByRole("button", { name: /Switch to light mode/i }).click();
+  await expect(page.locator("html")).toHaveClass(/light/);
+  const axeM4Light = await new AxeBuilder({ page }).analyze();
+  const seriousM4Light = axeM4Light.violations.filter(
+    (v) => v.impact === "serious" || v.impact === "critical",
+  );
+  expect(seriousM4Light).toEqual([]);
 
   // 12. 360px mobile viewport layout check (no horizontal overflow)
   await page.setViewportSize({ width: 360, height: 800 });

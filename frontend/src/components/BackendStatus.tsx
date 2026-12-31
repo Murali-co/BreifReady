@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Activity } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 
 interface HealthPayload {
   status: string;
@@ -51,36 +53,41 @@ export function BackendStatus() {
   return (
     <section
       aria-labelledby="backend-status-heading"
-      className="rounded-lg border p-4"
-      style={{
-        backgroundColor: "var(--surface-card)",
-        borderColor: "var(--border-subtle)",
-      }}
+      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/45 p-4 space-y-2.5"
     >
-      <h2 id="backend-status-heading" className="text-lg font-semibold mb-2">
-        Backend Health
-      </h2>
+      <div className="flex items-center justify-between gap-2">
+        <h3
+          id="backend-status-heading"
+          className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5"
+        >
+          <Activity className="h-3.5 w-3.5 text-indigo-400" aria-hidden="true" />
+          <span>Backend API Status</span>
+        </h3>
+        {state.kind === "ok" && <Badge variant="confirmed">{state.data.status}</Badge>}
+        {state.kind === "error" && <Badge variant="missing">Offline</Badge>}
+      </div>
+
       {state.kind === "loading" && (
-        <p className="text-sm" style={{ color: "var(--text-muted)" }}>
+        <p className="text-xs text-[var(--text-muted)]">
           Checking backend at <code>{API_BASE}/health</code>…
         </p>
       )}
       {state.kind === "ok" && (
-        <dl className="grid grid-cols-2 gap-2 text-sm">
-          <dt className="font-medium">Status</dt>
-          <dd>{state.data.status}</dd>
-          <dt className="font-medium">Service</dt>
-          <dd>{state.data.service}</dd>
-          <dt className="font-medium">Version</dt>
-          <dd>{state.data.version}</dd>
-          <dt className="font-medium">LLM Mode</dt>
+        <dl className="grid grid-cols-2 gap-y-1.5 gap-x-4 text-xs">
+          <dt className="text-[var(--text-muted)]">Service</dt>
+          <dd className="font-medium">{state.data.service}</dd>
+          <dt className="text-[var(--text-muted)]">Version</dt>
+          <dd className="font-mono">{state.data.version}</dd>
+          <dt className="text-[var(--text-muted)]">LLM Mode</dt>
           <dd>
-            <code>{state.data.llm_mode}</code>
+            <code className="rounded bg-[var(--surface-card)] px-1.5 py-0.5">
+              {state.data.llm_mode}
+            </code>
           </dd>
         </dl>
       )}
       {state.kind === "error" && (
-        <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+        <p role="alert" className="text-xs text-rose-500">
           Backend health check unavailable ({state.message}). Start the API on{" "}
           <code>{API_BASE}</code>.
         </p>

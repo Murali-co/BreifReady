@@ -37,6 +37,7 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.mypy]
 python_version = "3.11"
+
 mypy_path = [".."]
 strict = true
 warn_return_any = true

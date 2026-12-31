@@ -1,6 +1,23 @@
 "use client";
 
 import { useState } from "react";
+import { motion } from "framer-motion";
+import {
+  AlertTriangle,
+  Ban,
+  Check,
+  CheckCircle2,
+  CircleDashed,
+  Copy,
+  Crosshair,
+  GitBranch,
+  HelpCircle,
+  MessageCircleQuestion,
+  Pencil,
+  ShieldAlert,
+  Sparkles,
+  UserCheck,
+} from "lucide-react";
 import type {
   ClaimPatchRequest,
   ClaimWithEvidence,
@@ -9,6 +26,11 @@ import type {
   VersionDiffResponse,
 } from "@/lib/api";
 import { Phase10Panels } from "@/components/Phase10Panels";
+import { Badge, type BadgeVariant } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+
+import type { ToastTone } from "@/components/ui/toast";
 
 interface ReviewWorkspacePaneProps {
   workspace: ProjectWorkspaceResponse;
@@ -20,15 +42,39 @@ interface ReviewWorkspacePaneProps {
     questionAnswers: Record<string, string>,
   ) => Promise<SimulateResponse>;
   onDiffVersions: (v1: number, v2: number) => Promise<VersionDiffResponse>;
+  onCopyQuestions: () => Promise<void>;
+  questionsCopied: boolean;
+  onOpenApprovalModal: () => void;
+  canApprove: boolean;
+  nextVersionNumber: number;
+  onCopyBrief: () => Promise<void>;
+  onCopyChecklist: () => Promise<void>;
   onAnnounce?: (msg: string) => void;
+  onToast?: (title: string, tone?: ToastTone) => void;
 }
 
 interface ClaimGroup {
   key: string;
   title: string;
-  icon: string;
-  badgeClass: string;
+  variant: BadgeVariant;
   items: ClaimWithEvidence[];
+}
+
+function GroupIcon({ groupKey }: { groupKey: string }) {
+  switch (groupKey) {
+    case "confirmed":
+      return <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />;
+    case "exclusion":
+      return <Ban className="h-3.5 w-3.5" aria-hidden="true" />;
+    case "client_duty":
+      return <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />;
+    case "conflict":
+      return <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />;
+    case "unclear":
+      return <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />;
+    default:
+      return <CircleDashed className="h-3.5 w-3.5" aria-hidden="true" />;
+  }
 }
 
 function buildClaimGroups(claims: readonly ClaimWithEvidence[]): ClaimGroup[] {
@@ -37,41 +83,31 @@ function buildClaimGroups(claims: readonly ClaimWithEvidence[]): ClaimGroup[] {
     {
       key: "confirmed",
       title: "Confirmed",
-      icon: "✓",
-      badgeClass:
-        "bg-emerald-100 text-emerald-900 border-emerald-300 dark:bg-emerald-900/50 dark:text-emerald-100 dark:border-emerald-700",
+      variant: "confirmed",
       items: verified.filter((c) => c.classification === "Confirmed" && !c.subtype),
     },
     {
       key: "exclusion",
       title: "Confirmed • Exclusion",
-      icon: "⊘",
-      badgeClass:
-        "bg-sky-100 text-sky-900 border-sky-300 dark:bg-sky-900/50 dark:text-sky-100 dark:border-sky-700",
+      variant: "outlineConfirmed",
       items: verified.filter((c) => c.subtype === "Confirmed • Exclusion"),
     },
     {
       key: "client_duty",
       title: "Confirmed • Client Duty",
-      icon: "👤",
-      badgeClass:
-        "bg-sky-100 text-sky-900 border-sky-300 dark:bg-sky-900/50 dark:text-sky-100 dark:border-sky-700",
+      variant: "outlineConfirmed",
       items: verified.filter((c) => c.subtype === "Confirmed • Client Duty"),
     },
     {
       key: "conflict",
       title: "Unclear • Conflict Flagged",
-      icon: "⚠",
-      badgeClass:
-        "bg-red-100 text-red-900 border-red-300 dark:bg-red-900/50 dark:text-red-100 dark:border-red-700",
+      variant: "conflict",
       items: verified.filter((c) => c.subtype === "Unclear • Conflict Flagged"),
     },
     {
       key: "unclear",
       title: "Unclear",
-      icon: "?",
-      badgeClass:
-        "bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-900/50 dark:text-amber-100 dark:border-amber-700",
+      variant: "unclear",
       items: verified.filter(
         (c) => c.classification === "Unclear" && c.subtype !== "Unclear • Conflict Flagged",
       ),
@@ -79,9 +115,7 @@ function buildClaimGroups(claims: readonly ClaimWithEvidence[]): ClaimGroup[] {
     {
       key: "missing",
       title: "Missing",
-      icon: "○",
-      badgeClass:
-        "bg-slate-200 text-slate-900 border-slate-300 dark:bg-slate-700 dark:text-slate-100 dark:border-slate-600",
+      variant: "missing",
       items: verified.filter((c) => c.classification === "Missing"),
     },
   ];
@@ -103,7 +137,15 @@ export function ReviewWorkspacePane({
   onEditClaim,
   onSimulate,
   onDiffVersions,
+  onCopyQuestions,
+  questionsCopied,
+  onOpenApprovalModal,
+  canApprove,
+  nextVersionNumber,
+  onCopyBrief,
+  onCopyChecklist,
   onAnnounce,
+  onToast,
 }: ReviewWorkspacePaneProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState("");
@@ -112,7 +154,6 @@ export function ReviewWorkspacePane({
 
   const groups = buildClaimGroups(workspace.claims);
 
-  // Group hypotheses by decision_key (kept strictly separate from brief/checklist)
   const hypothesesByDecision = new Map<string, Record<string, ScenarioJson>>();
   for (const h of workspace.hypotheses) {
     const map = hypothesesByDecision.get(h.decision_key) ?? {};
@@ -147,326 +188,390 @@ export function ReviewWorkspacePane({
   }
 
   return (
-    <div className="space-y-6">
-      {/* Grouped Claims */}
-      <section
-        aria-labelledby="review-claims-heading"
-        className="rounded-lg border p-4 space-y-4"
-        style={{
-          backgroundColor: "var(--surface-card)",
-          borderColor: "var(--border-subtle)",
-        }}
+    <div className="space-y-5">
+      {/* 1. Extracted Review / Audited Claims */}
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.22 }}
       >
-        <h2 id="review-claims-heading" className="text-lg font-semibold">
-          Audited Claims ({workspace.claims.length})
-        </h2>
+        <Card aria-labelledby="review-claims-heading">
+          <CardHeader>
+            <CardTitle id="review-claims-heading">
+              <CheckCircle2 className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+              <span>Audited Claims ({workspace.claims.length})</span>
+            </CardTitle>
+            <Badge variant="neutral">Verified Gate Output</Badge>
+          </CardHeader>
 
-        <div className="space-y-4">
-          {groups.map(
-            (group) =>
-              group.items.length > 0 && (
-                <div key={group.key} className="space-y-2">
-                  <h3 className="text-sm font-semibold flex items-center gap-2">
-                    <span className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs ${group.badgeClass}`}>
-                      <span aria-hidden="true">{group.icon}</span>
-                      <span>{group.title}</span>
-                    </span>
-                    <span className="text-xs" style={{ color: "var(--text-muted)" }}>
-                      ({group.items.length})
-                    </span>
-                  </h3>
+          <CardContent className="space-y-5">
+            {groups.map(
+              (group) =>
+                group.items.length > 0 && (
+                  <div key={group.key} className="space-y-2.5">
+                    <h3 className="flex items-center gap-2 text-xs font-semibold">
+                      <Badge variant={group.variant}>
+                        <GroupIcon groupKey={group.key} />
+                        <span>{group.title}</span>
+                      </Badge>
+                      <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                        {group.items.length}
+                      </span>
+                    </h3>
 
-                  <ul className="space-y-2">
-                    {group.items.map((claim) => {
-                      const isActive = activeClaimId === claim.id;
-                      const isEditing = editingId === claim.id;
-                      const hasEvidence = claim.evidences.length > 0;
+                    <ul className="space-y-2">
+                      {group.items.map((claim) => {
+                        const isActive = activeClaimId === claim.id;
+                        const isEditing = editingId === claim.id;
+                        const firstEv = claim.evidences[0];
 
-                      return (
-                        <li
-                          key={claim.id}
-                          className={`rounded border p-3 space-y-2 ${
-                            isActive ? "ring-2 ring-sky-600 dark:ring-sky-400" : ""
-                          }`}
-                          style={{ borderColor: "var(--border-subtle)" }}
-                        >
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div className="space-y-1 min-w-0 flex-1">
-                              <p className="text-sm font-medium break-words">
-                                {claim.claim_text}
-                              </p>
-                              <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-                                <code>{claim.dimension}</code>
-                                {claim.reason ? ` — ${claim.reason}` : ""}
-                              </p>
-                            </div>
-                            <div className="flex flex-wrap gap-2">
-                              {hasEvidence && (
-                                <button
-                                  type="button"
-                                  onClick={() => onSelectClaim(claim.id)}
-                                  className="rounded border px-2.5 py-1 text-xs font-medium hover:opacity-85"
-                                  style={{ borderColor: "var(--border-subtle)" }}
+                        return (
+                          <li
+                            key={claim.id}
+                            className={`group rounded-xl border p-3.5 space-y-2.5 transition-all duration-150 ${
+                              isActive
+                                ? "border-indigo-500/70 bg-indigo-500/10 ring-2 ring-indigo-500/40"
+                                : "border-[var(--border-subtle)] bg-[var(--surface-elevated)]/40 hover:border-indigo-400/45 hover:bg-[var(--surface-elevated)]/70"
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2.5">
+                              <div className="space-y-1 min-w-0 flex-1">
+                                <p className="text-sm font-medium break-words text-[var(--text-primary)]">
+                                  {claim.claim_text}
+                                </p>
+                                <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
+                                  <code className="rounded bg-[var(--surface-elevated)] px-1.5 py-0.5 text-[11px]">
+                                    {claim.dimension}
+                                  </code>
+                                  {firstEv && (
+                                    <span
+                                      className="font-mono text-[11px] rounded border border-[var(--border-subtle)] px-1.5 py-0.5 opacity-70 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
+                                      title={`UTF-32 offset [${firstEv.start}:${firstEv.end}]`}
+                                    >
+                                      @{firstEv.start}–{firstEv.end}
+                                    </span>
+                                  )}
+                                  {claim.reason && (
+                                    <span className="text-[11px]">{claim.reason}</span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap gap-1.5 shrink-0">
+                                {firstEv && (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => onSelectClaim(claim.id)}
+                                  >
+                                    <Crosshair className="h-3 w-3" aria-hidden="true" />
+                                    <span>Locate evidence</span>
+                                  </Button>
+                                )}
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => startEdit(claim)}
                                 >
-                                  Locate evidence
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => startEdit(claim)}
-                                className="rounded border px-2.5 py-1 text-xs font-medium hover:opacity-85"
-                                style={{ borderColor: "var(--border-subtle)" }}
+                                  <Pencil className="h-3 w-3" aria-hidden="true" />
+                                  <span>Edit</span>
+                                </Button>
+                              </div>
+                            </div>
+
+                            {isEditing && (
+                              <form
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  void submitEdit(claim);
+                                }}
+                                className="space-y-2.5 border-t border-[var(--border-subtle)] pt-3"
                               >
-                                Edit
-                              </button>
-                            </div>
-                          </div>
+                                <div>
+                                  <label
+                                    htmlFor={`edit-text-${claim.id}`}
+                                    className="block text-xs font-medium mb-1"
+                                  >
+                                    Claim wording (re-runs Verification Gate)
+                                  </label>
+                                  <input
+                                    id={`edit-text-${claim.id}`}
+                                    type="text"
+                                    value={editText}
+                                    onChange={(e) => setEditText(e.target.value)}
+                                    required
+                                    className="w-full rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-sm bg-transparent"
+                                  />
+                                </div>
+                                <div>
+                                  <label
+                                    htmlFor={`edit-quote-${claim.id}`}
+                                    className="block text-xs font-medium mb-1"
+                                  >
+                                    Verbatim supporting quote
+                                  </label>
+                                  <input
+                                    id={`edit-quote-${claim.id}`}
+                                    type="text"
+                                    value={editQuote}
+                                    onChange={(e) => setEditQuote(e.target.value)}
+                                    className="w-full rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-sm bg-transparent"
+                                  />
+                                </div>
+                                <div className="flex gap-2">
+                                  <Button type="submit" variant="primary" size="sm" disabled={savingEdit}>
+                                    {savingEdit ? "Verifying…" : "Save & Re-verify"}
+                                  </Button>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => setEditingId(null)}
+                                  >
+                                    Cancel
+                                  </Button>
+                                </div>
+                              </form>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                ),
+            )}
+          </CardContent>
+        </Card>
+      </motion.div>
 
-                          {isEditing && (
-                            <form
-                              onSubmit={(e) => {
-                                e.preventDefault();
-                                void submitEdit(claim);
-                              }}
-                              className="space-y-2 border-t pt-2"
-                              style={{ borderColor: "var(--border-subtle)" }}
-                            >
-                              <div>
-                                <label
-                                  htmlFor={`edit-text-${claim.id}`}
-                                  className="block text-xs font-medium mb-1"
-                                >
-                                  Claim wording (re-runs Verification Gate)
-                                </label>
-                                <input
-                                  id={`edit-text-${claim.id}`}
-                                  type="text"
-                                  value={editText}
-                                  onChange={(e) => setEditText(e.target.value)}
-                                  required
-                                  className="w-full rounded border px-2 py-1 text-sm bg-transparent"
-                                  style={{ borderColor: "var(--border-subtle)" }}
-                                />
-                              </div>
-                              <div>
-                                <label
-                                  htmlFor={`edit-quote-${claim.id}`}
-                                  className="block text-xs font-medium mb-1"
-                                >
-                                  Verbatim quote anchor (optional)
-                                </label>
-                                <input
-                                  id={`edit-quote-${claim.id}`}
-                                  type="text"
-                                  value={editQuote}
-                                  onChange={(e) => setEditQuote(e.target.value)}
-                                  className="w-full rounded border px-2 py-1 text-sm bg-transparent"
-                                  style={{ borderColor: "var(--border-subtle)" }}
-                                />
-                              </div>
-                              <div className="flex gap-2">
-                                <button
-                                  type="submit"
-                                  disabled={savingEdit}
-                                  className="rounded bg-sky-700 px-3 py-1 text-xs font-semibold text-white hover:bg-sky-800 disabled:opacity-50"
-                                >
-                                  {savingEdit ? "Verifying…" : "Save & Re-verify"}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingId(null)}
-                                  className="rounded border px-3 py-1 text-xs"
-                                  style={{ borderColor: "var(--border-subtle)" }}
-                                >
-                                  Cancel
-                                </button>
-                              </div>
-                            </form>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              ),
-          )}
-        </div>
-      </section>
-
-      {/* Blocked Suggestions */}
-      <section
-        aria-labelledby="blocked-suggestions-heading"
-        className="rounded-lg border p-4 space-y-2"
-        style={{
-          backgroundColor: "var(--surface-card)",
-          borderColor: "var(--border-subtle)",
-        }}
+      {/* 2. Blocked Suggestions */}
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.22, delay: 0.05 }}
       >
-        <h2 id="blocked-suggestions-heading" className="text-lg font-semibold">
-          Blocked Suggestions ({workspace.blocked_suggestions.length})
-        </h2>
-        {workspace.blocked_suggestions.length === 0 ? (
-          <p className="text-sm" style={{ color: "var(--text-muted)" }}>
-            No rejected claims logged in this run.
-          </p>
-        ) : (
-          <ul className="space-y-2">
-            {workspace.blocked_suggestions.map((b) => (
-              <li
-                key={b.id}
-                className="rounded border border-red-300 bg-red-50/70 p-3 text-sm dark:border-red-800 dark:bg-red-950/30"
-              >
-                <p className="font-medium text-red-950 dark:text-red-100">
-                  ✕ Blocked: {b.claim_text}
-                </p>
-                <p className="text-xs text-red-800 dark:text-red-200">{b.reason}</p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      {/* Divergence Table (Hypotheses) */}
-      <section
-        aria-labelledby="divergence-heading"
-        className="rounded-lg border p-4 space-y-3"
-        style={{
-          backgroundColor: "var(--surface-card)",
-          borderColor: "var(--border-subtle)",
-        }}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="divergence-heading" className="text-lg font-semibold">
-            Scope Divergence (Hypotheses Only)
-          </h2>
-          <span
-            className="text-xs rounded border px-2 py-0.5"
-            style={{ borderColor: "var(--border-subtle)", color: "var(--text-muted)" }}
-          >
-            Never copied to brief or baseline
-          </span>
-        </div>
-
-        {hypothesesByDecision.size === 0 ? (
-          <p className="text-sm" style={{ color: "var(--text-muted)" }}>
-            No divergence scenarios generated yet.
-          </p>
-        ) : (
-          <div
-            tabIndex={0}
-            role="region"
-            aria-labelledby="divergence-table-caption"
-            className="table-wrapper"
-          >
-            <table className="w-full text-left text-xs border-collapse">
-              <caption id="divergence-table-caption" className="sr-only">
-                Minimal, Intermediate, and Comprehensive scope interpretations per open decision
-              </caption>
-              <thead>
-                <tr className="border-b" style={{ borderColor: "var(--border-subtle)" }}>
-                  <th scope="col" className="p-2 font-semibold">
-                    Decision
-                  </th>
-                  <th scope="col" className="p-2 font-semibold">
-                    Minimal (A)
-                  </th>
-                  <th scope="col" className="p-2 font-semibold">
-                    Intermediate (B)
-                  </th>
-                  <th scope="col" className="p-2 font-semibold">
-                    Comprehensive (C)
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {Array.from(hypothesesByDecision.entries()).map(([decisionKey, tiers]) => (
-                  <tr
-                    key={decisionKey}
-                    className="border-b align-top"
-                    style={{ borderColor: "var(--border-subtle)" }}
+        <Card aria-labelledby="blocked-suggestions-heading">
+          <CardHeader>
+            <CardTitle id="blocked-suggestions-heading">
+              <ShieldAlert className="h-4 w-4 text-rose-400" aria-hidden="true" />
+              <span>Blocked Suggestions ({workspace.blocked_suggestions.length})</span>
+            </CardTitle>
+            <Badge variant="missing">Verification Gate Rejections</Badge>
+          </CardHeader>
+          <CardContent>
+            {workspace.blocked_suggestions.length === 0 ? (
+              <p className="text-xs text-[var(--text-muted)]">
+                No unsupported or ungrounded suggestions were blocked in this run.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {workspace.blocked_suggestions.map((b) => (
+                  <li
+                    key={b.id}
+                    className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3 text-sm space-y-1"
                   >
-                    <th scope="row" className="p-2 font-semibold">
-                      <code>{decisionKey}</code>
-                    </th>
-                    {(["Minimal", "Intermediate", "Comprehensive"] as const).map((tierName) => {
-                      const sc = tiers[tierName];
-                      return (
-                        <td key={tierName} className="p-2 space-y-1">
-                          {sc ? (
-                            <>
-                              <p className="font-medium">{sc.summary}</p>
-                              <p style={{ color: "var(--text-muted)" }}>
-                                Complexity: <strong>{sc.complexity}</strong>
-                              </p>
-                              {sc.risk && (
-                                <p style={{ color: "var(--text-muted)" }}>{sc.risk}</p>
-                              )}
-                            </>
-                          ) : (
-                            <span style={{ color: "var(--text-muted)" }}>—</span>
-                          )}
-                        </td>
-                      );
-                    })}
-                  </tr>
+                    <p className="font-medium text-rose-950 dark:text-rose-200 flex items-center gap-1.5">
+                      <span aria-hidden="true">✕</span>
+                      <span>Blocked: {b.claim_text}</span>
+                    </p>
+                    <p className="text-xs text-rose-800 dark:text-rose-300">{b.reason}</p>
+                  </li>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      </motion.div>
 
-      {/* Ranked Questions (Max 5) */}
-      <section
-        aria-labelledby="questions-heading"
-        className="rounded-lg border p-4 space-y-3"
-        style={{
-          backgroundColor: "var(--surface-card)",
-          borderColor: "var(--border-subtle)",
-        }}
+      {/* 3. Scope Divergence (Hypothetical Only) */}
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.22, delay: 0.1 }}
       >
-        <h2 id="questions-heading" className="text-lg font-semibold">
-          Ranked Client Questions ({workspace.questions.length} / 5 max)
-        </h2>
-        {workspace.questions.length === 0 ? (
-          <p className="text-sm" style={{ color: "var(--text-muted)" }}>
-            No open client questions.
-          </p>
-        ) : (
-          <ol className="space-y-3">
-            {workspace.questions.map((q) => (
-              <li
-                key={q.id}
-                className="rounded border p-3 space-y-2"
-                style={{ borderColor: "var(--border-subtle)" }}
+        <Card aria-labelledby="divergence-heading">
+          <CardHeader>
+            <CardTitle id="divergence-heading">
+              <GitBranch className="h-4 w-4 text-indigo-400" aria-hidden="true" />
+              <span>Scope Divergence (Hypotheses Only)</span>
+            </CardTitle>
+            <Badge variant="indigo">Never copied to brief or baseline</Badge>
+          </CardHeader>
+          <CardContent>
+            {hypothesesByDecision.size === 0 ? (
+              <p className="text-xs text-[var(--text-muted)]">
+                No hypothetical divergence scenarios generated yet.
+              </p>
+            ) : (
+              <div
+                tabIndex={0}
+                role="region"
+                aria-labelledby="divergence-table-caption"
+                className="table-wrapper"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold">
-                    Rank #{q.rank} • Priority {q.score.toFixed(2)}
-                  </span>
-                  <span
-                    className="text-xs rounded border px-2 py-0.5"
-                    style={{ borderColor: "var(--border-subtle)", color: "var(--text-muted)" }}
-                  >
-                    {q.status}
-                  </span>
-                </div>
-                <p className="text-sm font-medium">{q.text}</p>
-                <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-                  Options: {q.options.join(" | ")}
-                </p>
-              </li>
-            ))}
-          </ol>
-        )}
-      </section>
+                <table className="w-full text-left text-xs border-collapse">
+                  <caption id="divergence-table-caption" className="sr-only">
+                    Minimal, Intermediate, and Comprehensive scope interpretations per open decision
+                  </caption>
+                  <thead>
+                    <tr className="border-b border-[var(--border-subtle)] text-[var(--text-muted)]">
+                      <th scope="col" className="p-2.5 font-semibold">
+                        Decision
+                      </th>
+                      <th scope="col" className="p-2.5 font-semibold">
+                        Minimal (A)
+                      </th>
+                      <th scope="col" className="p-2.5 font-semibold">
+                        Intermediate (B)
+                      </th>
+                      <th scope="col" className="p-2.5 font-semibold">
+                        Comprehensive (C)
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {Array.from(hypothesesByDecision.entries()).map(([decisionKey, tiers]) => (
+                      <tr
+                        key={decisionKey}
+                        className="border-b border-[var(--border-subtle)] align-top last:border-b-0"
+                      >
+                        <th scope="row" className="p-2.5 font-semibold">
+                          <code className="rounded bg-[var(--surface-elevated)] px-1.5 py-0.5 text-[11px]">
+                            {decisionKey}
+                          </code>
+                        </th>
+                        {(["Minimal", "Intermediate", "Comprehensive"] as const).map((tierName) => {
+                          const sc = tiers[tierName];
+                          return (
+                            <td key={tierName} className="p-2.5 space-y-1.5">
+                              {sc ? (
+                                <div className="rounded-lg border border-dashed border-[var(--border-subtle)] bg-[var(--surface-elevated)]/35 p-2.5 space-y-1">
+                                  <p className="font-medium text-[var(--text-primary)]">
+                                    {sc.summary}
+                                  </p>
+                                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+                                    <span>Complexity:</span>
+                                    <Badge variant="neutral" className="py-0 px-1.5 text-[10px]">
+                                      {sc.complexity}
+                                    </Badge>
+                                  </div>
+                                  {sc.risk && (
+                                    <p className="text-[11px] text-[var(--text-muted)]">{sc.risk}</p>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-[var(--text-muted)]">—</span>
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </motion.div>
 
+      {/* 4. Intelligent Questions Panel (≤ 5 ranked questions) */}
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.22, delay: 0.14 }}
+      >
+        <Card aria-labelledby="questions-heading">
+          <CardHeader>
+            <CardTitle id="questions-heading">
+              <MessageCircleQuestion className="h-4 w-4 text-indigo-400" aria-hidden="true" />
+              <span>Ranked Client Questions ({workspace.questions.length} / 5 max)</span>
+            </CardTitle>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void onCopyQuestions()}
+            >
+              {questionsCopied ? (
+                <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>Copy Questions</span>
+            </Button>
+          </CardHeader>
+
+          <CardContent>
+            {workspace.questions.length === 0 ? (
+              <p className="text-xs text-[var(--text-muted)]">
+                All top client clarification questions have been answered or resolved.
+              </p>
+            ) : (
+              <ol className="space-y-3">
+                {workspace.questions.map((q) => {
+                  const isTopImpact = q.rank === 1;
+                  return (
+                    <li
+                      key={q.id}
+                      className={`rounded-xl border p-3.5 space-y-2.5 transition-colors ${
+                        isTopImpact
+                          ? "border-indigo-500/45 bg-indigo-500/8"
+                          : "border-[var(--border-subtle)] bg-[var(--surface-elevated)]/35"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-indigo-500 dark:text-indigo-300">
+                            #{q.rank}
+                          </span>
+                          <span className="text-xs text-[var(--text-muted)]">
+                            Score {q.score.toFixed(2)}
+                          </span>
+                          {isTopImpact && (
+                            <Badge variant="indigo">
+                              <Sparkles className="h-3 w-3" aria-hidden="true" />
+                              Highest Scope Impact
+                            </Badge>
+                          )}
+                        </div>
+                        <Badge variant={q.status === "open" ? "unclear" : "confirmed"}>
+                          {q.status}
+                        </Badge>
+                      </div>
+
+                      <p className="text-sm font-medium text-[var(--text-primary)]">{q.text}</p>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {q.options.map((opt) => (
+                          <span
+                            key={opt}
+                            className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5 py-1 text-xs text-[var(--text-muted)]"
+                          >
+                            {opt}
+                          </span>
+                        ))}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </CardContent>
+        </Card>
+      </motion.div>
+
+      {/* 5 & 6. Readiness, Checklist, To Be Confirmed, Impact Preview, Simulator, Version Timeline & Diff */}
       <Phase10Panels
         workspace={workspace}
         onSelectClaim={onSelectClaim}
         onSimulate={onSimulate}
         onDiffVersions={onDiffVersions}
+        onOpenApprovalModal={onOpenApprovalModal}
+        canApprove={canApprove}
+        nextVersionNumber={nextVersionNumber}
+        onCopyBrief={onCopyBrief}
+        onCopyChecklist={onCopyChecklist}
         onAnnounce={onAnnounce}
+        onToast={onToast}
       />
     </div>
   );

@@ -1,62 +1,116 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
   color-scheme: light dark;
+
   --surface-bg-light: #f8fafc;
-  --surface-bg-dark: #0f172a;
-  --surface-card-light: #ffffff;
-  --surface-card-dark: #1e293b;
+  --surface-bg-dark: #0b0f19;
+  --surface-card-light: rgba(255, 255, 255, 0.92);
+  --surface-card-dark: rgba(17, 24, 39, 0.86);
+  --surface-elevated-light: #f1f5f9;
+  --surface-elevated-dark: #1f2937;
+  --surface-hover-light: rgba(79, 70, 229, 0.06);
+  --surface-hover-dark: rgba(99, 102, 241, 0.1);
   --text-primary-light: #0f172a;
   --text-primary-dark: #f8fafc;
   --text-muted-light: #475569;
-  --text-muted-dark: #cbd5e1;
-  --border-light: #cbd5e1;
-  --border-dark: #334155;
-  --accent-light: #0369a1;
-  --accent-dark: #38bdf8;
+  --text-muted-dark: #94a3b8;
+  --border-light: rgba(15, 23, 42, 0.12);
+  --border-dark: rgba(148, 163, 184, 0.16);
+  --accent-light: #4f46e5;
+  --accent-dark: #818cf8;
+  --shadow-light: 0 1px 3px rgba(15, 23, 42, 0.06), 0 8px 24px -12px rgba(15, 23, 42, 0.08);
+  --shadow-dark: 0 1px 2px rgba(0, 0, 0, 0.45), 0 12px 32px -12px rgba(0, 0, 0, 0.6);
+  --skeleton-tone-light: #e2e8f0;
+  --skeleton-tone-dark: #1f2937;
+  --skeleton-hi-light: #f8fafc;
+  --skeleton-hi-dark: #283548;
+  --scroll-track-light: #f1f5f9;
+  --scroll-track-dark: #0b0f19;
+  --scroll-thumb-light: #cbd5e1;
+  --scroll-thumb-dark: #334155;
 
+  /* Default dark tokens when .dark or dark scheme applies */
+  --surface-bg: var(--surface-bg-dark);
+  --surface-card: var(--surface-card-dark);
+  --surface-elevated: var(--surface-elevated-dark);
+  --surface-hover: var(--surface-hover-dark);
+  --text-primary: var(--text-primary-dark);
+  --text-muted: var(--text-muted-dark);
+  --border-subtle: var(--border-dark);
+  --accent-color: var(--accent-dark);
+  --shadow-card: var(--shadow-dark);
+  --skeleton-tone: var(--skeleton-tone-dark);
+  --skeleton-hi: var(--skeleton-hi-dark);
+  scrollbar-color: var(--scroll-thumb-dark) var(--scroll-track-dark);
+  scrollbar-width: thin;
+}
+
+:root.light,
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
   --surface-bg: var(--surface-bg-light);
   --surface-card: var(--surface-card-light);
+  --surface-elevated: var(--surface-elevated-light);
+  --surface-hover: var(--surface-hover-light);
   --text-primary: var(--text-primary-light);
   --text-muted: var(--text-muted-light);
   --border-subtle: var(--border-light);
   --accent-color: var(--accent-light);
+  --shadow-card: var(--shadow-light);
+  --skeleton-tone: var(--skeleton-tone-light);
+  --skeleton-hi: var(--skeleton-hi-light);
+  scrollbar-color: var(--scroll-thumb-light) var(--scroll-track-light);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --surface-bg: var(--surface-bg-dark);
-    --surface-card: var(--surface-card-dark);
-    --text-primary: var(--text-primary-dark);
-    --text-muted: var(--text-muted-dark);
-    --border-subtle: var(--border-dark);
-    --accent-color: var(--accent-dark);
-  }
-}
-
-@supports (color: light-dark(white, black)) {
-  :root {
-    --surface-bg: light-dark(var(--surface-bg-light), var(--surface-bg-dark));
-    --surface-card: light-dark(var(--surface-card-light), var(--surface-card-dark));
-    --text-primary: light-dark(var(--text-primary-light), var(--text-primary-dark));
-    --text-muted: light-dark(var(--text-muted-light), var(--text-muted-dark));
-    --border-subtle: light-dark(var(--border-light), var(--border-dark));
-    --accent-color: light-dark(var(--accent-light), var(--accent-dark));
-  }
+:root.dark,
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+  --surface-bg: var(--surface-bg-dark);
+  --surface-card: var(--surface-card-dark);
+  --surface-elevated: var(--surface-elevated-dark);
+  --surface-hover: var(--surface-hover-dark);
+  --text-primary: var(--text-primary-dark);
+  --text-muted: var(--text-muted-dark);
+  --border-subtle: var(--border-dark);
+  --accent-color: var(--accent-dark);
+  --shadow-card: var(--shadow-dark);
+  --skeleton-tone: var(--skeleton-tone-dark);
+  --skeleton-hi: var(--skeleton-hi-dark);
+  scrollbar-color: var(--scroll-thumb-dark) var(--scroll-track-dark);
 }
 
 body {
   background-color: var(--surface-bg);
+  background-image:
+    radial-gradient(ellipse 80% 45% at 50% -10%, rgba(99, 102, 241, 0.16), transparent),
+    radial-gradient(ellipse 60% 35% at 85% 10%, rgba(79, 70, 229, 0.08), transparent);
+  background-attachment: fixed;
   color: var(--text-primary);
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family:
+    "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+:root.light body {
+  background-image:
+    radial-gradient(ellipse 80% 45% at 50% -10%, rgba(79, 70, 229, 0.07), transparent),
+    radial-gradient(ellipse 60% 35% at 85% 10%, rgba(99, 102, 241, 0.04), transparent);
+}
+
+code,
+.font-mono {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 :where(a:any-link, button, input, textarea, select, [tabindex="0"]):focus-visible {
-  outline: 3px solid var(--accent-color);
+  outline: 2px solid var(--accent-color);
   outline-offset: 2px;
 }
 
-/* Native <dialog> scroll containment per Modern Web Guidance */
+/* Native <dialog> scroll containment */
 dialog:modal {
   overscroll-behavior: contain;
 }
@@ -64,10 +118,38 @@ dialog:modal {
 dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
-  background-color: rgba(15, 23, 42, 0.55);
+  background-color: rgba(3, 7, 18, 0.72);
+  backdrop-filter: blur(4px);
 }
 
-/* Responsive divergence table with container query stacking at narrow widths (e.g. 360px) */
+/* Skeleton shimmer respecting reduced motion preference */
+.skeleton[aria-busy="true"] .skeleton-bar {
+  background-color: var(--skeleton-tone);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes briefready-shimmer {
+    0% {
+      background-position: 200% 0;
+    }
+    100% {
+      background-position: -200% 0;
+    }
+  }
+
+  .skeleton[aria-busy="true"] .skeleton-bar {
+    background-image: linear-gradient(
+      110deg,
+      transparent 25%,
+      var(--skeleton-hi) 50%,
+      transparent 75%
+    );
+    background-size: 200% 100%;
+    animation: briefready-shimmer 1.8s linear infinite;
+  }
+}
+
+/* Responsive table with container query stacking at narrow widths (e.g. 360px) */
 .table-wrapper {
   overflow-x: auto;
   max-inline-size: 100%;
@@ -91,27 +173,12 @@ dialog::backdrop {
   .table-wrapper tbody tr {
     margin-block-end: 0.75rem;
     border: 1px solid var(--border-subtle);
-    border-radius: 0.5rem;
-    padding: 0.5rem;
+    border-radius: 0.75rem;
+    padding: 0.65rem;
   }
 
   .table-wrapper tbody th {
     padding-bottom: 0.5rem;
     border-bottom: 1px solid var(--border-subtle);
-  }
-
-  .table-wrapper tbody td:nth-child(2)::before {
-    content: "Minimal (A): ";
-    font-weight: 700;
-  }
-
-  .table-wrapper tbody td:nth-child(3)::before {
-    content: "Intermediate (B): ";
-    font-weight: 700;
-  }
-
-  .table-wrapper tbody td:nth-child(4)::before {
-    content: "Comprehensive (C): ";
-    font-weight: 700;
   }
 }
