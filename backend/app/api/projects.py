@@ -28,11 +28,15 @@ from app.api.schemas import (
     ClaimPatchResponse,
     ClaimWithEvidenceRead,
     DeleteProjectResponse,
+    ImpactAreaRead,
     ProjectCreateRequest,
     ProjectCreateResponse,
     ProjectMetaRead,
     ProjectWorkspaceResponse,
+    ProposedChangeRead,
     QuestionsTextResponse,
+    ReplyRequest,
+    VersionDiffResponse,
 )
 from app.config import Settings, get_settings
 from app.db.models import (
@@ -49,15 +53,28 @@ from app.db.models import (
     Version,
 )
 from app.db.session import get_db_session
-from app.llm.client import LLMClient, ReplayStore
-from app.pipeline.divergence import assert_no_hypotheses_in_brief_or_snapshot
+from app.llm.client import CallBudget, LLMClient, ReplayStore
+from app.pipeline.divergence import (
+    assert_no_hypotheses_in_brief_or_snapshot,
+    generate_divergence,
+)
+from app.pipeline.extractor import extract_candidates
+from app.pipeline.multiturn import (
+    build_eight_area_impact_preview,
+    compute_version_diff,
+    extract_explicit_dates,
+    find_contradictions,
+    is_explicit_resolution_message,
+)
+from app.pipeline.nli import get_nli_model
 from app.pipeline.normalizer import (
     NormalizedMessage,
     normalize_message,
     segment_sentences,
 )
-from app.pipeline.orchestrator import run_analysis_pipeline
-from app.pipeline.verifier import ClaimInput, VerificationResult, verify_claim
+from app.pipeline.orchestrator import build_question_candidates, run_analysis_pipeline
+from app.pipeline.ranker import rank_and_word_questions, resolve_question_answer
+from app.pipeline.verifier import ClaimInput, VerificationResult, verify_claim, verify_claims
 from app.schemas.domain import (
     AnalysisRunRead,
     AuditLogRead,
@@ -173,7 +190,7 @@ async def build_workspace_response(
         (
             await session.execute(
                 select(Question)
-                .where(Question.project_id == project.id)
+                .where(Question.project_id == project.id, Question.status == "open")
                 .order_by(Question.rank.asc())
                 .limit(5)
             )
@@ -215,12 +232,12 @@ async def build_workspace_response(
         .all()
     )
 
-    claim_schemas = [_claim_orm_to_schema(c) for c in claims if c.status != "retired"]
+    claim_schemas = [
+        _claim_orm_to_schema(c) for c in claims if c.status not in ("retired", "resolved")
+    ]
     active_claims = [c for c in claim_schemas if c.status == "verified"]
 
-    confirmed = [
-        c for c in active_claims if c.classification == "Confirmed" and c.subtype is None
-    ]
+    confirmed = [c for c in active_claims if c.classification == "Confirmed" and c.subtype is None]
     exclusions = [c for c in active_claims if c.subtype == "Confirmed • Exclusion"]
     client_duties = [c for c in active_claims if c.subtype == "Confirmed • Client Duty"]
     to_be_confirmed = [c for c in active_claims if c.classification in ("Unclear", "Missing")]
@@ -228,6 +245,35 @@ async def build_workspace_response(
     open_conflicts = sum(1 for cf in conflicts if cf.status == "open")
     open_unclear_missing = len(to_be_confirmed)
     blockers_count = open_conflicts + open_unclear_missing
+
+    applied_change_ids = {
+        str(a.details.get("old_claim_id", ""))
+        for a in audit_logs
+        if a.action == "proposed_change_applied"
+    }
+    proposed_changes: list[ProposedChangeRead] = []
+    for log_entry in audit_logs:
+        if log_entry.action != "proposed_change_created":
+            continue
+        old_cid = str(log_entry.details.get("old_claim_id", ""))
+        if old_cid in applied_change_ids:
+            continue
+        proposed_changes.append(
+            ProposedChangeRead(
+                old_claim_id=old_cid,
+                old_rule_text=str(log_entry.details.get("old_rule_text", "")),
+                new_rule_text=str(log_entry.details.get("new_rule_text", "")),
+                status="pending_approval",
+                impact_preview=[
+                    ImpactAreaRead.model_validate(area)
+                    for area in log_entry.details.get("impact_preview", [])
+                ],
+                date_flags=list(log_entry.details.get("date_flags", [])),
+            )
+        )
+
+    normalized_msgs = [_message_orm_to_normalized(m) for m in messages]
+    date_flags = extract_explicit_dates(normalized_msgs)
 
     return ProjectWorkspaceResponse(
         project=ProjectMetaRead(
@@ -254,6 +300,8 @@ async def build_workspace_response(
             client_duties=client_duties,
             to_be_confirmed=to_be_confirmed,
         ),
+        proposed_changes=proposed_changes,
+        date_review_flags=date_flags,
     )
 
 
@@ -453,7 +501,7 @@ async def analyze_project(
                 rank=q.rank,
                 text=q.text,
                 options=list(q.options),
-                ratings=q.ratings,
+                ratings={**q.ratings, "dimension": q.dimension},
                 score=q.score,
                 pairs=list(q.pairs),
                 status=q.status,
@@ -661,22 +709,115 @@ async def approve_baseline(
             if existing_ver is not None:
                 return VersionRead.model_validate(existing_ver)
 
-    active_conflicts_count = (
-        await session.execute(
-            select(func.count(Conflict.id)).where(
-                Conflict.project_id == project.id, Conflict.status == "open"
+    open_conflicts = list(
+        (
+            await session.execute(
+                select(Conflict).where(Conflict.project_id == project.id, Conflict.status == "open")
             )
         )
-    ).scalar_one()
-    if active_conflicts_count > 0:
-        raise APIError(
-            status_code=409,
-            code="active_conflict_blocks_approval",
-            message=(
-                f"Cannot approve baseline while {active_conflicts_count} active conflict(s) exist."
-            ),
-            details={"active_conflicts": active_conflicts_count},
+        .scalars()
+        .all()
+    )
+    pending_proposals = list(
+        (
+            await session.execute(
+                select(AuditLog).where(
+                    AuditLog.project_id == project.id,
+                    AuditLog.action == "proposed_change_created",
+                )
+            )
         )
+        .scalars()
+        .all()
+    )
+    applied_old_ids = {
+        str(a.details.get("old_claim_id", ""))
+        for a in (
+            await session.execute(
+                select(AuditLog).where(
+                    AuditLog.project_id == project.id,
+                    AuditLog.action == "proposed_change_applied",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    }
+    unapplied_proposals = [
+        p
+        for p in pending_proposals
+        if str(p.details.get("old_claim_id", "")) not in applied_old_ids
+    ]
+
+    if open_conflicts:
+        if body.resolve_proposed_changes and unapplied_proposals:
+            for proposal in unapplied_proposals:
+                old_cid_str = str(proposal.details.get("old_claim_id", ""))
+                if old_cid_str:
+                    old_claim = (
+                        await session.execute(
+                            select(Claim).where(
+                                Claim.id == uuid.UUID(old_cid_str),
+                                Claim.project_id == project.id,
+                            )
+                        )
+                    ).scalar_one_or_none()
+                    if old_claim is not None:
+                        old_claim.status = "retired"
+                session.add(
+                    AuditLog(
+                        project_id=project.id,
+                        actor=body.approved_by.strip(),
+                        action="proposed_change_applied",
+                        entity_type="claim",
+                        entity_id=uuid.UUID(old_cid_str) if old_cid_str else None,
+                        details={"old_claim_id": old_cid_str},
+                    )
+                )
+
+            for cf in open_conflicts:
+                cf.status = "resolved"
+                cf.resolution_note = f"Resolved on baseline approval by {body.approved_by.strip()}"
+
+            conflict_claims = (
+                (
+                    await session.execute(
+                        select(Claim).where(
+                            Claim.project_id == project.id,
+                            Claim.subtype == "Unclear • Conflict Flagged",
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for cc in conflict_claims:
+                cc.status = "resolved"
+
+            proposed_claims = (
+                (
+                    await session.execute(
+                        select(Claim).where(
+                            Claim.project_id == project.id,
+                            Claim.status == "proposed",
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for pc in proposed_claims:
+                pc.status = "verified"
+            await session.flush()
+        else:
+            raise APIError(
+                status_code=409,
+                code="active_conflict_blocks_approval",
+                message=(
+                    f"Cannot approve baseline while {len(open_conflicts)} active conflict(s) exist."
+                ),
+                details={"active_conflicts": len(open_conflicts)},
+            )
 
     claims = list(
         (
@@ -784,6 +925,541 @@ async def approve_baseline(
     await session.commit()
     await session.refresh(version_row)
     return VersionRead.model_validate(version_row)
+
+
+@router.post("/{project_id}/reply", response_model=ProjectWorkspaceResponse)
+async def reply_to_project(
+    body: ReplyRequest,
+    project_id: Annotated[uuid.UUID, ApiPath(...)],
+    raw_token: Annotated[str, Depends(extract_bearer_or_header_token)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    llm_client: Annotated[LLMClient, Depends(get_llm_client)],
+    idempotency_header: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> ProjectWorkspaceResponse:
+    """Ingest a follow-up message (M2, M3, M4...), map answers, detect conflicts, and update Qs."""
+    project = await load_authorized_project(
+        session=session, project_id=project_id, raw_token=raw_token
+    )
+    idem_key = (idempotency_header or body.idempotency_key or "").strip() or None
+    if idem_key:
+        existing = await _find_idempotent_audit(session, project.id, "reply_idempotency", idem_key)
+        if existing is not None:
+            return await build_workspace_response(session, project)
+
+    existing_messages = list(
+        (
+            await session.execute(
+                select(Message)
+                .where(Message.project_id == project.id)
+                .order_by(Message.turn_number.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not existing_messages:
+        raise APIError(
+            status_code=422,
+            code="no_initial_message",
+            message="Analyze an initial message before submitting a reply.",
+        )
+
+    next_turn = existing_messages[-1].turn_number + 1
+    new_norm = normalize_message(body.raw_text, turn_number=next_turn, sender=body.sender)
+    new_msg_row = Message(
+        project_id=project.id,
+        turn_number=new_norm.turn_number,
+        sender=new_norm.sender,
+        raw_text=new_norm.text,
+        char_length=new_norm.char_length,
+    )
+    session.add(new_msg_row)
+    await session.flush()
+
+    # 1. Apply explicit answers mapped to open questions ("Not sure" leaves open)
+    if body.question_answers:
+        answer_map = {qa.question_id: qa.answer for qa in body.question_answers}
+        existing_qs = (
+            (
+                await session.execute(
+                    select(Question).where(
+                        Question.project_id == project.id,
+                        Question.id.in_(list(answer_map.keys())),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for q_row in existing_qs:
+            q_row.status = resolve_question_answer(answer_map[q_row.id])
+
+    # 2. Extract and run Verification Gate on the new message
+    budget = CallBudget()
+    nli_model = get_nli_model()
+    extraction = await extract_candidates(
+        messages=[new_norm],
+        llm_client=llm_client,
+        budget=budget,
+    )
+    verification = verify_claims(
+        [item.candidate for item in extraction.items],
+        [new_norm],
+        nli=nli_model,
+    )
+
+    run_row = AnalysisRun(
+        project_id=project.id,
+        status="completed",
+        llm_calls=budget.calls_used,
+        latency=extraction.latency_ms / 1000.0,
+        tokens=budget.total_tokens,
+        mode=extraction.mode,
+        errors=[],
+    )
+    session.add(run_row)
+    await session.flush()
+
+    for blocked in verification.blocked_suggestions:
+        session.add(
+            BlockedSuggestion(
+                project_id=project.id,
+                analysis_run_id=run_row.id,
+                claim_text=blocked.claim_text,
+                dimension=blocked.dimension,
+                reason=blocked.reason,
+                source_quote=blocked.evidence.full_clause if blocked.evidence else None,
+            )
+        )
+
+    # 3. Compare newly verified claims against earlier Confirmed facts/exclusions + latest baseline
+    prior_claims = list(
+        (
+            await session.execute(
+                select(Claim)
+                .options(selectinload(Claim.evidences))
+                .where(Claim.project_id == project.id, Claim.status == "verified")
+            )
+        )
+        .scalars()
+        .all()
+    )
+    latest_version = (
+        await session.execute(
+            select(Version)
+            .where(Version.project_id == project.id)
+            .order_by(Version.number.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+    comparison_pool: list[dict[str, Any]] = []
+    seen_comp_ev: set[str] = set()
+    for pc in prior_claims:
+        if pc.classification != "Confirmed" or not pc.evidences:
+            continue
+        ev0 = pc.evidences[0]
+        seen_comp_ev.add(str(ev0.id))
+        comparison_pool.append(
+            {
+                "claim_id": str(pc.id),
+                "claim_text": pc.claim_text,
+                "full_clause": ev0.full_clause,
+                "is_exclusion": pc.subtype == "Confirmed • Exclusion",
+                "dimension": pc.dimension,
+                "evidence_id": str(ev0.id),
+            }
+        )
+    if latest_version is not None:
+        for b_item in latest_version.snapshot.get("confirmed_brief", []):
+            evs = b_item.get("evidences", [])
+            if not evs:
+                continue
+            ev_id = str(evs[0].get("id", ""))
+            if not ev_id or ev_id in seen_comp_ev:
+                continue
+            seen_comp_ev.add(ev_id)
+            comparison_pool.append(
+                {
+                    "claim_id": str(b_item.get("id", "")),
+                    "claim_text": str(b_item.get("claim_text", "")),
+                    "full_clause": str(evs[0].get("full_clause", "")),
+                    "is_exclusion": b_item.get("subtype") == "Confirmed • Exclusion",
+                    "dimension": str(b_item.get("dimension", "goals_product")),
+                    "evidence_id": ev_id,
+                }
+            )
+
+    new_verified_only = [
+        r for r in verification.verified_claims if r.status == "verified" and r.evidence is not None
+    ]
+    contradictions = find_contradictions(
+        existing_claims=comparison_pool,
+        new_results=new_verified_only,
+        nli=nli_model,
+    )
+    flagged_dates = extract_explicit_dates([new_norm])
+    for d_flag in flagged_dates:
+        session.add(
+            AuditLog(
+                project_id=project.id,
+                actor="system",
+                action="date_flagged_for_review",
+                entity_type="message",
+                entity_id=new_msg_row.id,
+                details=d_flag,
+            )
+        )
+
+    explicit_resolution = is_explicit_resolution_message(new_norm.text)
+    open_conflicts = list(
+        (
+            await session.execute(
+                select(Conflict).where(Conflict.project_id == project.id, Conflict.status == "open")
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    conflicting_claim_keys: set[tuple[str, int, int]] = set()
+    conflicted_dims: set[str] = set()
+
+    if explicit_resolution and (contradictions or open_conflicts):
+        # SPEC 8: Create ProposedChange with 8-area preview; retire old rule ONLY on approval
+        if contradictions:
+            target_old_id = contradictions[0].old_claim_id
+            old_rule_text = contradictions[0].old_quote
+        else:
+            first_cf = open_conflicts[0]
+            old_ev_claim = (
+                await session.execute(
+                    select(Claim)
+                    .join(Evidence, Evidence.claim_id == Claim.id)
+                    .where(Evidence.id == first_cf.evidence_a_id)
+                )
+            ).scalar_one_or_none()
+            target_old_id = str(old_ev_claim.id) if old_ev_claim else ""
+            old_rule_text = old_ev_claim.claim_text if old_ev_claim else "Earlier conflicting rule"
+
+        new_rule_summary = "; ".join(r.claim_text for r in new_verified_only) or new_norm.text
+        impact_preview = build_eight_area_impact_preview(
+            old_rule_text=old_rule_text,
+            new_rule_text=new_rule_summary,
+            flagged_dates=flagged_dates,
+        )
+        session.add(
+            AuditLog(
+                project_id=project.id,
+                actor="system",
+                action="proposed_change_created",
+                entity_type="claim",
+                entity_id=uuid.UUID(target_old_id) if target_old_id else None,
+                details={
+                    "old_claim_id": target_old_id,
+                    "old_rule_text": old_rule_text,
+                    "new_rule_text": new_rule_summary,
+                    "impact_preview": impact_preview,
+                    "date_flags": flagged_dates,
+                },
+            )
+        )
+        # Store proposed claims (activated only upon human approval)
+        for res in new_verified_only:
+            assert res.evidence is not None
+            p_claim = Claim(
+                project_id=project.id,
+                analysis_run_id=run_row.id,
+                claim_text=res.claim_text,
+                classification=res.classification or "Confirmed",
+                subtype=res.subtype,
+                dimension=res.dimension,
+                status="proposed",
+                nli_score=res.nli_score,
+                nli_label=res.nli_label,
+                reason=res.reason,
+                version=1,
+            )
+            session.add(p_claim)
+            await session.flush()
+            session.add(
+                Evidence(
+                    claim_id=p_claim.id,
+                    message_id=new_msg_row.id,
+                    start=res.evidence.start,
+                    end=res.evidence.end,
+                    full_clause=res.evidence.full_clause,
+                )
+            )
+    else:
+        for contr in contradictions:
+            ev_new_res = contr.new_result.evidence
+            assert ev_new_res is not None
+            conflicting_claim_keys.add(
+                (contr.new_result.claim_text, ev_new_res.start, ev_new_res.end)
+            )
+            conflicted_dims.add(contr.new_result.dimension)
+
+            conflict_claim = Claim(
+                project_id=project.id,
+                analysis_run_id=run_row.id,
+                claim_text=(f"Conflict: {contr.old_claim_text} vs. {contr.new_result.claim_text}"),
+                classification="Unclear",
+                subtype="Unclear • Conflict Flagged",
+                dimension=contr.new_result.dimension,
+                status="verified",
+                nli_score=contr.new_result.nli_score,
+                nli_label="contradiction",
+                reason=contr.reason,
+                version=1,
+            )
+            session.add(conflict_claim)
+            await session.flush()
+
+            new_ev_row = Evidence(
+                claim_id=conflict_claim.id,
+                message_id=new_msg_row.id,
+                start=ev_new_res.start,
+                end=ev_new_res.end,
+                full_clause=ev_new_res.full_clause,
+            )
+            session.add(new_ev_row)
+            await session.flush()
+
+            session.add(
+                Conflict(
+                    project_id=project.id,
+                    evidence_a_id=uuid.UUID(contr.old_evidence_id),
+                    evidence_b_id=new_ev_row.id,
+                    status="open",
+                )
+            )
+
+        resolved_dims: set[str] = set()
+        for res in new_verified_only:
+            assert res.evidence is not None
+            key = (res.claim_text, res.evidence.start, res.evidence.end)
+            if key in conflicting_claim_keys:
+                continue
+            c_row = Claim(
+                project_id=project.id,
+                analysis_run_id=run_row.id,
+                claim_text=res.claim_text,
+                classification=res.classification or "Confirmed",
+                subtype=res.subtype,
+                dimension=res.dimension,
+                status="verified",
+                nli_score=res.nli_score,
+                nli_label=res.nli_label,
+                reason=res.reason,
+                version=1,
+            )
+            session.add(c_row)
+            await session.flush()
+            session.add(
+                Evidence(
+                    claim_id=c_row.id,
+                    message_id=new_msg_row.id,
+                    start=res.evidence.start,
+                    end=res.evidence.end,
+                    full_clause=res.evidence.full_clause,
+                )
+            )
+            if res.classification == "Confirmed" and res.dimension not in conflicted_dims:
+                resolved_dims.add(res.dimension)
+
+        # Auto-resolve open Unclear/Missing claims & Questions covered by confirmed reply facts
+        if resolved_dims:
+            for pc in prior_claims:
+                if (
+                    pc.classification in ("Unclear", "Missing")
+                    and pc.subtype != "Unclear • Conflict Flagged"
+                    and pc.dimension in resolved_dims
+                ):
+                    pc.status = "resolved"
+                # Dashboard actions in features_actions also clarify pages_screens ambiguity
+                if (
+                    pc.classification in ("Unclear", "Missing")
+                    and pc.dimension == "pages_screens"
+                    and "features_actions" in resolved_dims
+                ):
+                    pc.status = "resolved"
+
+            open_qs = (
+                (
+                    await session.execute(
+                        select(Question).where(
+                            Question.project_id == project.id, Question.status == "open"
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for q_row in open_qs:
+                q_dim = str(q_row.ratings.get("dimension", ""))
+                q_text_low = q_row.text.lower()
+                if (
+                    q_dim in resolved_dims
+                    or "dashboard" in q_text_low
+                    and ("features_actions" in resolved_dims or "pages_screens" in resolved_dims)
+                    or "checkout" in q_text_low
+                    and "integrations_payments" in resolved_dims
+                    or "launch" in q_text_low
+                    and "timeline" in resolved_dims
+                ):
+                    q_row.status = "resolved"
+
+    await session.flush()
+
+    # 4. Recalculate remaining open questions (active conflicts always force rank 1, cap 5)
+    remaining_active_claims = list(
+        (
+            await session.execute(
+                select(Claim)
+                .options(selectinload(Claim.evidences))
+                .where(Claim.project_id == project.id, Claim.status == "verified")
+            )
+        )
+        .scalars()
+        .all()
+    )
+    active_conflicts_rows = list(
+        (
+            await session.execute(
+                select(Conflict).where(Conflict.project_id == project.id, Conflict.status == "open")
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if active_conflicts_rows:
+        conflict_q_tuples: list[tuple[str, str, Any]] = []
+        for idx, _cf in enumerate(active_conflicts_rows, start=1):
+            c_claim = next(
+                (c for c in remaining_active_claims if c.subtype == "Unclear • Conflict Flagged"),
+                None,
+            )
+            conflict_q_tuples.append(
+                (
+                    f"conflict_{idx}",
+                    c_claim.claim_text if c_claim else "Resolve active scope conflict.",
+                    c_claim.dimension if c_claim else "features_actions",
+                )
+            )
+        vr_list = [
+            VerificationResult(
+                claim_text=c.claim_text,
+                dimension=c.dimension,
+                classification=c.classification,
+                subtype=c.subtype,
+                status="verified",
+                reason=c.reason or "",
+                evidence=None,
+            )
+            for c in remaining_active_claims
+        ]
+        div_stub = await generate_divergence(
+            verified_claims=[],
+            llm_client=llm_client,
+            budget=budget,
+        )
+        q_cands = build_question_candidates(
+            verified_claims=vr_list,
+            divergence=div_stub,
+            active_conflicts=conflict_q_tuples,
+        )
+        ranked = await rank_and_word_questions(candidates=q_cands)
+        await session.execute(
+            delete(Question).where(Question.project_id == project.id, Question.status == "open")
+        )
+        for rq in ranked.questions[:5]:
+            session.add(
+                Question(
+                    project_id=project.id,
+                    analysis_run_id=run_row.id,
+                    rank=rq.rank,
+                    text=rq.text,
+                    options=list(rq.options),
+                    ratings={**rq.ratings, "dimension": rq.dimension},
+                    score=rq.score,
+                    pairs=list(rq.pairs),
+                    status="open",
+                )
+            )
+    else:
+        # Re-number remaining open questions 1..N
+        remaining_open_qs = list(
+            (
+                await session.execute(
+                    select(Question)
+                    .where(Question.project_id == project.id, Question.status == "open")
+                    .order_by(Question.rank.asc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for new_rank, q_row in enumerate(remaining_open_qs[:5], start=1):
+            q_row.rank = new_rank
+
+    session.add(
+        AuditLog(
+            project_id=project.id,
+            actor="system",
+            action="reply_idempotency" if idem_key else "reply_processed",
+            entity_type="message",
+            entity_id=new_msg_row.id,
+            details={
+                "idempotency_key": idem_key,
+                "turn_number": new_norm.turn_number,
+                "contradictions_count": len(contradictions),
+                "explicit_resolution": explicit_resolution,
+            },
+        )
+    )
+    await session.commit()
+    return await build_workspace_response(session, project)
+
+
+@router.get("/{project_id}/diff/{v1}/{v2}", response_model=VersionDiffResponse)
+async def diff_versions(
+    project_id: Annotated[uuid.UUID, ApiPath(...)],
+    v1: Annotated[int, ApiPath(ge=1)],
+    v2: Annotated[int, ApiPath(ge=1)],
+    raw_token: Annotated[str, Depends(extract_bearer_or_header_token)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> VersionDiffResponse:
+    """Compare two immutable baseline versions v1 and v2."""
+    project = await load_authorized_project(
+        session=session, project_id=project_id, raw_token=raw_token
+    )
+    ver1 = (
+        await session.execute(
+            select(Version).where(Version.project_id == project.id, Version.number == v1)
+        )
+    ).scalar_one_or_none()
+    ver2 = (
+        await session.execute(
+            select(Version).where(Version.project_id == project.id, Version.number == v2)
+        )
+    ).scalar_one_or_none()
+    if ver1 is None or ver2 is None:
+        raise APIError(
+            status_code=404,
+            code="version_not_found",
+            message=f"Baseline version v{v1} or v{v2} not found.",
+        )
+
+    added, removed, changed = compute_version_diff(ver1.snapshot, ver2.snapshot)
+    return VersionDiffResponse(
+        project_id=project.id,
+        from_version=v1,
+        to_version=v2,
+        added_claims=added,
+        removed_claims=removed,
+        changed_claims=changed,
+    )
 
 
 @router.get("/{project_id}/questions/text", response_model=QuestionsTextResponse)

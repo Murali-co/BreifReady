@@ -108,6 +108,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{project_id}/reply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reply To Project
+         * @description Ingest a follow-up message (M2, M3, M4...), map answers, detect conflicts, and update Qs.
+         */
+        post: operations["reply_to_project_projects__project_id__reply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/diff/{v1}/{v2}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Diff Versions
+         * @description Compare two immutable baseline versions v1 and v2.
+         */
+        get: operations["diff_versions_projects__project_id__diff__v1___v2__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{project_id}/questions/text": {
         parameters: {
             query?: never;
@@ -212,6 +252,11 @@ export interface components {
             approved_by: string;
             /** Idempotency Key */
             idempotency_key?: string | null;
+            /**
+             * Resolve Proposed Changes
+             * @default true
+             */
+            resolve_proposed_changes: boolean;
         };
         /** AuditLogRead */
         AuditLogRead: {
@@ -504,6 +549,16 @@ export interface components {
              */
             created_at: string;
         };
+        /**
+         * ImpactAreaRead
+         * @description Single area in the 8-area proposed change impact preview.
+         */
+        ImpactAreaRead: {
+            /** Area */
+            area: string;
+            /** Impact */
+            impact: string;
+        };
         /** MessageRead */
         MessageRead: {
             /**
@@ -622,6 +677,45 @@ export interface components {
              */
             hold_estimate: boolean;
             brief_summary?: components["schemas"]["BriefSummary"];
+            /** Proposed Changes */
+            proposed_changes?: components["schemas"]["ProposedChangeRead"][];
+            /** Date Review Flags */
+            date_review_flags?: {
+                [key: string]: string;
+            }[];
+        };
+        /**
+         * ProposedChangeRead
+         * @description Pending proposed resolution awaiting human approval before retiring the old rule.
+         */
+        ProposedChangeRead: {
+            /** Old Claim Id */
+            old_claim_id: string;
+            /** Old Rule Text */
+            old_rule_text: string;
+            /** New Rule Text */
+            new_rule_text: string;
+            /** Status */
+            status: string;
+            /** Impact Preview */
+            impact_preview?: components["schemas"]["ImpactAreaRead"][];
+            /** Date Flags */
+            date_flags?: {
+                [key: string]: string;
+            }[];
+        };
+        /**
+         * QuestionAnswerInput
+         * @description Explicit client answer mapped to an open question.
+         */
+        QuestionAnswerInput: {
+            /**
+             * Question Id
+             * Format: uuid
+             */
+            question_id: string;
+            /** Answer */
+            answer: string;
         };
         /** QuestionRead */
         QuestionRead: {
@@ -674,6 +768,24 @@ export interface components {
             /** Text */
             text: string;
         };
+        /**
+         * ReplyRequest
+         * @description Follow-up client or freelancer reply (M2, M3, M4...) for multi-turn reconciliation.
+         */
+        ReplyRequest: {
+            /** Raw Text */
+            raw_text: string;
+            /**
+             * Sender
+             * @default client
+             * @enum {string}
+             */
+            sender: "client" | "freelancer";
+            /** Question Answers */
+            question_answers?: components["schemas"]["QuestionAnswerInput"][];
+            /** Idempotency Key */
+            idempotency_key?: string | null;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -686,6 +798,33 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /**
+         * VersionDiffResponse
+         * @description Comparison between two baseline versions (used in Phase 8).
+         */
+        VersionDiffResponse: {
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** From Version */
+            from_version: number;
+            /** To Version */
+            to_version: number;
+            /** Added Claims */
+            added_claims?: {
+                [key: string]: unknown;
+            }[];
+            /** Removed Claims */
+            removed_claims?: {
+                [key: string]: unknown;
+            }[];
+            /** Changed Claims */
+            changed_claims?: {
+                [key: string]: unknown;
+            }[];
         };
         /** VersionRead */
         VersionRead: {
@@ -927,6 +1066,81 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VersionRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reply_to_project_projects__project_id__reply_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+                "X-Project-Token"?: string | null;
+                Authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectWorkspaceResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    diff_versions_projects__project_id__diff__v1___v2__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Project-Token"?: string | null;
+                Authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+                v1: number;
+                v2: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionDiffResponse"];
                 };
             };
             /** @description Validation Error */

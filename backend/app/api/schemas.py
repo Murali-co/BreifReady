@@ -67,6 +67,41 @@ class ApproveRequest(BaseModel):
 
     approved_by: str = Field(min_length=1, max_length=128)
     idempotency_key: str | None = Field(default=None, max_length=128)
+    resolve_proposed_changes: bool = True
+
+
+class QuestionAnswerInput(BaseModel):
+    """Explicit client answer mapped to an open question."""
+
+    question_id: uuid.UUID
+    answer: str = Field(min_length=1, max_length=1000)
+
+
+class ReplyRequest(BaseModel):
+    """Follow-up client or freelancer reply (M2, M3, M4...) for multi-turn reconciliation."""
+
+    raw_text: str = Field(min_length=1, max_length=20000)
+    sender: SenderRole = "client"
+    question_answers: list[QuestionAnswerInput] = Field(default_factory=list)
+    idempotency_key: str | None = Field(default=None, max_length=128)
+
+
+class ImpactAreaRead(BaseModel):
+    """Single area in the 8-area proposed change impact preview."""
+
+    area: str
+    impact: str
+
+
+class ProposedChangeRead(BaseModel):
+    """Pending proposed resolution awaiting human approval before retiring the old rule."""
+
+    old_claim_id: str
+    old_rule_text: str
+    new_rule_text: str
+    status: str
+    impact_preview: list[ImpactAreaRead] = Field(default_factory=list)
+    date_flags: list[dict[str, str]] = Field(default_factory=list)
 
 
 class ClaimWithEvidenceRead(BaseModel):
@@ -123,6 +158,8 @@ class ProjectWorkspaceResponse(BaseModel):
     blockers_count: int = 0
     hold_estimate: bool = False
     brief_summary: BriefSummary = Field(default_factory=BriefSummary)
+    proposed_changes: list[ProposedChangeRead] = Field(default_factory=list)
+    date_review_flags: list[dict[str, str]] = Field(default_factory=list)
 
 
 class ClaimPatchResponse(BaseModel):

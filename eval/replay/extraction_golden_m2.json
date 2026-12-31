@@ -1,0 +1,40 @@
+{
+  "candidates": [
+    {
+      "claim_text": "View only for paid orders",
+      "quote": "View only for paid orders.",
+      "sentence_id": "S1",
+      "occurrence": 1,
+      "proposed_classification": "Confirmed",
+      "dimension": "features_actions",
+      "owner": "builder"
+    },
+    {
+      "claim_text": "No refunds in the dashboard",
+      "quote": "No refunds in the dashboard.",
+      "sentence_id": "S2",
+      "occurrence": 1,
+      "proposed_classification": "Confirmed",
+      "dimension": "features_actions",
+      "owner": "client"
+    },
+    {
+      "claim_text": "Use Stripe Checkout",
+      "quote": "Use Stripe Checkout.",
+      "sentence_id": "S3",
+      "occurrence": 1,
+      "proposed_classification": "Confirmed",
+      "dimension": "integrations_payments",
+      "owner": "builder"
+    },
+    {
+      "claim_text": "Launch by 8 May 2027",
+      "quote": "Launch by 8 May 2027.",
+      "sentence_id": "S4",
+      "occurrence": 1,
+      "proposed_classification": "Confirmed",
+      "dimension": "timeline",
+      "owner": "shared"
+    }
+  ]
+}
