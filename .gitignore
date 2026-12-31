@@ -30,3 +30,5 @@ frontend/tsconfig.tsbuildinfo
 *.log
 /files.zip
 /PEC.md
+backend/models/
+models/
