@@ -1,0 +1,57 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+  --surface-bg-light: #f8fafc;
+  --surface-bg-dark: #0f172a;
+  --surface-card-light: #ffffff;
+  --surface-card-dark: #1e293b;
+  --text-primary-light: #0f172a;
+  --text-primary-dark: #f8fafc;
+  --text-muted-light: #475569;
+  --text-muted-dark: #cbd5e1;
+  --border-light: #cbd5e1;
+  --border-dark: #334155;
+  --accent-light: #0369a1;
+  --accent-dark: #38bdf8;
+
+  --surface-bg: var(--surface-bg-light);
+  --surface-card: var(--surface-card-light);
+  --text-primary: var(--text-primary-light);
+  --text-muted: var(--text-muted-light);
+  --border-subtle: var(--border-light);
+  --accent-color: var(--accent-light);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface-bg: var(--surface-bg-dark);
+    --surface-card: var(--surface-card-dark);
+    --text-primary: var(--text-primary-dark);
+    --text-muted: var(--text-muted-dark);
+    --border-subtle: var(--border-dark);
+    --accent-color: var(--accent-dark);
+  }
+}
+
+@supports (color: light-dark(white, black)) {
+  :root {
+    --surface-bg: light-dark(var(--surface-bg-light), var(--surface-bg-dark));
+    --surface-card: light-dark(var(--surface-card-light), var(--surface-card-dark));
+    --text-primary: light-dark(var(--text-primary-light), var(--text-primary-dark));
+    --text-muted: light-dark(var(--text-muted-light), var(--text-muted-dark));
+    --border-subtle: light-dark(var(--border-light), var(--border-dark));
+    --accent-color: light-dark(var(--accent-light), var(--accent-dark));
+  }
+}
+
+body {
+  background-color: var(--surface-bg);
+  color: var(--text-primary);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+:where(a:any-link, button, input, textarea, select):focus-visible {
+  outline: 3px solid var(--accent-color);
+  outline-offset: 2px;
+}

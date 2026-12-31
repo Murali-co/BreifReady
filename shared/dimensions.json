@@ -1,0 +1,17 @@
+{
+  "dimensions": [
+    "goals_product",
+    "users_roles",
+    "pages_screens",
+    "features_actions",
+    "content_data_ownership",
+    "integrations_payments",
+    "authentication_access",
+    "design_style",
+    "platforms_devices",
+    "non_functional",
+    "timeline",
+    "budget_revisions_maintenance",
+    "acceptance_signoff"
+  ]
+}

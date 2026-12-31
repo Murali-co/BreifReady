@@ -1,0 +1,32 @@
+"""Application configuration loaded from environment variables."""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Runtime settings for the BriefReady backend."""
+
+    model_config = SettingsConfigDict(
+        env_file=(".env", "../.env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    app_name: str = "BriefReady API"
+    app_version: str = "0.1.0"
+    frontend_origin: str = "http://localhost:3000"
+    database_url: str = "postgresql+asyncpg://briefready:briefready@localhost:5433/briefready"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_fallback_model: str = "gemini-2.5-flash"
+    nli_model_path: str = "./models/nli-deberta-v3-small-onnx"
+    llm_mode: Literal["live", "replay", "off"] = "off"
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return cached application settings."""
+    return Settings()
