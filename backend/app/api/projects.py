@@ -36,6 +36,9 @@ from app.api.schemas import (
     ProposedChangeRead,
     QuestionsTextResponse,
     ReplyRequest,
+    SimulatedScenarioRead,
+    SimulateRequest,
+    SimulateResponse,
     VersionDiffResponse,
 )
 from app.config import Settings, get_settings
@@ -263,7 +266,7 @@ async def build_workspace_response(
                 old_claim_id=old_cid,
                 old_rule_text=str(log_entry.details.get("old_rule_text", "")),
                 new_rule_text=str(log_entry.details.get("new_rule_text", "")),
-                status="pending_approval",
+                status="Proposed",
                 impact_preview=[
                     ImpactAreaRead.model_validate(area)
                     for area in log_entry.details.get("impact_preview", [])
@@ -1143,9 +1146,13 @@ async def reply_to_project(
             old_rule_text = old_ev_claim.claim_text if old_ev_claim else "Earlier conflicting rule"
 
         new_rule_summary = "; ".join(r.claim_text for r in new_verified_only) or new_norm.text
+        verified_fact_texts = [
+            pc.claim_text for pc in prior_claims if pc.classification == "Confirmed"
+        ]
         impact_preview = build_eight_area_impact_preview(
             old_rule_text=old_rule_text,
             new_rule_text=new_rule_summary,
+            verified_facts=verified_fact_texts,
             flagged_dates=flagged_dates,
         )
         session.add(
@@ -1459,6 +1466,172 @@ async def diff_versions(
         added_claims=added,
         removed_claims=removed,
         changed_claims=changed,
+    )
+
+
+@router.post("/{project_id}/simulate", response_model=SimulateResponse)
+async def simulate_answers(
+    body: SimulateRequest,
+    project_id: Annotated[uuid.UUID, ApiPath(...)],
+    raw_token: Annotated[str, Depends(extract_bearer_or_header_token)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> SimulateResponse:
+    """Deterministically simulate answer impact using stored scenarios (no LLM, no DB writes)."""
+    project = await load_authorized_project(
+        session=session, project_id=project_id, raw_token=raw_token
+    )
+
+    hypotheses = list(
+        (
+            await session.execute(
+                select(Hypothesis)
+                .where(Hypothesis.project_id == project.id)
+                .order_by(Hypothesis.decision_key.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    open_questions = list(
+        (
+            await session.execute(
+                select(Question)
+                .where(Question.project_id == project.id, Question.status == "open")
+                .order_by(Question.rank.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    confirmed_claims = list(
+        (
+            await session.execute(
+                select(Claim).where(
+                    Claim.project_id == project.id,
+                    Claim.status == "verified",
+                    Claim.classification == "Confirmed",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    confirmed_text_set = {c.claim_text.strip().lower() for c in confirmed_claims}
+
+    # Index stored hypotheses by decision_key -> ordered tier scenarios
+    by_decision: dict[str, list[dict[str, Any]]] = {}
+    for h in hypotheses:
+        by_decision.setdefault(h.decision_key, []).append(h.scenario)
+
+    selected: list[SimulatedScenarioRead] = []
+    selected_keys: set[tuple[str, str]] = set()
+
+    # 1. Explicit decision_tiers selection (e.g. {"admin_dashboard": "Comprehensive"})
+    for decision_key, desired_tier in sorted(body.decision_tiers.items()):
+        for sc in by_decision.get(decision_key, []):
+            tier_val = str(sc.get("tier", ""))
+            if tier_val.lower() == desired_tier.strip().lower():
+                k = (decision_key, tier_val)
+                if k not in selected_keys:
+                    selected_keys.add(k)
+                    selected.append(
+                        SimulatedScenarioRead(
+                            decision_key=decision_key,
+                            tier=tier_val,
+                            summary=str(sc.get("summary", "")),
+                            core_features=[str(x) for x in sc.get("core_features", [])],
+                            permissions=[str(x) for x in sc.get("permissions", [])],
+                            external_dependencies=[
+                                str(x) for x in sc.get("external_dependencies", [])
+                            ],
+                            architecture_and_db=[
+                                str(x) for x in sc.get("architecture_and_db", [])
+                            ],
+                            testing=[str(x) for x in sc.get("testing", [])],
+                            complexity=str(sc.get("complexity", "low")),
+                            risk=str(sc.get("risk", "")),
+                        )
+                    )
+
+    # 2. Match question answers to open questions & stored scenarios
+    answer_by_qid = {qa.question_id: qa.answer for qa in body.answers}
+    unresolved_qids: list[uuid.UUID] = []
+
+    for q in open_questions:
+        ans = answer_by_qid.get(q.id)
+        if ans is None or resolve_question_answer(ans) == "open":
+            unresolved_qids.append(q.id)
+            continue
+
+        ans_low = ans.strip().lower()
+        # Match against stored scenarios by token overlap
+        ans_tokens = {tok for tok in ans_low.replace("/", " ").split() if len(tok) > 2}
+        best_match: tuple[int, str, dict[str, Any]] | None = None
+        for dec_key, sc_list in by_decision.items():
+            for sc in sc_list:
+                blob = " ".join(
+                    [
+                        str(sc.get("summary", "")),
+                        str(sc.get("tier", "")),
+                        " ".join(str(f) for f in sc.get("core_features", [])),
+                    ]
+                ).lower()
+                overlap = sum(1 for tok in ans_tokens if tok in blob)
+                if overlap > 0 and (best_match is None or overlap > best_match[0]):
+                    best_match = (overlap, dec_key, sc)
+
+        if best_match is not None:
+            _, dec_key, sc = best_match
+            tier_val = str(sc.get("tier", ""))
+            k = (dec_key, tier_val)
+            if k not in selected_keys:
+                selected_keys.add(k)
+                selected.append(
+                    SimulatedScenarioRead(
+                        decision_key=dec_key,
+                        tier=tier_val,
+                        summary=str(sc.get("summary", "")),
+                        core_features=[str(x) for x in sc.get("core_features", [])],
+                        permissions=[str(x) for x in sc.get("permissions", [])],
+                        external_dependencies=[
+                            str(x) for x in sc.get("external_dependencies", [])
+                        ],
+                        architecture_and_db=[str(x) for x in sc.get("architecture_and_db", [])],
+                        testing=[str(x) for x in sc.get("testing", [])],
+                        complexity=str(sc.get("complexity", "low")),
+                        risk=str(sc.get("risk", "")),
+                    )
+                )
+
+    # Aggregate net-new deltas against already confirmed scope
+    added_features: list[str] = []
+    added_permissions: list[str] = []
+    added_dependencies: list[str] = []
+    complexity_rank = {"low": 1, "medium": 2, "high": 3}
+    highest_complexity = "low"
+
+    for sim_sc in selected:
+        for feat in sim_sc.core_features:
+            if feat.strip().lower() not in confirmed_text_set and feat not in added_features:
+                added_features.append(feat)
+        for perm in sim_sc.permissions:
+            if perm not in added_permissions:
+                added_permissions.append(perm)
+        for dep in sim_sc.external_dependencies:
+            if dep not in added_dependencies:
+                added_dependencies.append(dep)
+        if complexity_rank.get(sim_sc.complexity, 0) > complexity_rank.get(highest_complexity, 0):
+            highest_complexity = sim_sc.complexity
+
+    return SimulateResponse(
+        project_id=project.id,
+        selected_scenarios=selected,
+        added_features=added_features,
+        added_permissions=added_permissions,
+        added_dependencies=added_dependencies,
+        highest_complexity=highest_complexity,
+        remaining_open_questions=len(unresolved_qids),
+        unresolved_question_ids=unresolved_qids,
     )
 
 

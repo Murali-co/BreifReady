@@ -195,3 +195,40 @@ class VersionDiffResponse(BaseModel):
     added_claims: list[dict[str, Any]] = Field(default_factory=list)
     removed_claims: list[dict[str, Any]] = Field(default_factory=list)
     changed_claims: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class SimulateRequest(BaseModel):
+    """Deterministic read-only simulation input using stored scenarios & open questions."""
+
+    answers: list[QuestionAnswerInput] = Field(default_factory=list)
+    decision_tiers: dict[str, str] = Field(default_factory=dict)
+
+
+class SimulatedScenarioRead(BaseModel):
+    """Matched stored hypothesis scenario selected during simulation."""
+
+    decision_key: str
+    tier: str
+    summary: str
+    core_features: list[str] = Field(default_factory=list)
+    permissions: list[str] = Field(default_factory=list)
+    external_dependencies: list[str] = Field(default_factory=list)
+    architecture_and_db: list[str] = Field(default_factory=list)
+    testing: list[str] = Field(default_factory=list)
+    complexity: str
+    risk: str
+
+
+class SimulateResponse(BaseModel):
+    """Read-only deterministic simulation output (zero LLM calls, zero DB writes)."""
+
+    project_id: uuid.UUID
+    is_simulation: bool = True
+    label: str = "Simulated Preview (Read-Only — No Database Changes, No LLM Calls)"
+    selected_scenarios: list[SimulatedScenarioRead] = Field(default_factory=list)
+    added_features: list[str] = Field(default_factory=list)
+    added_permissions: list[str] = Field(default_factory=list)
+    added_dependencies: list[str] = Field(default_factory=list)
+    highest_complexity: str = "low"
+    remaining_open_questions: int = 0
+    unresolved_question_ids: list[uuid.UUID] = Field(default_factory=list)

@@ -181,18 +181,26 @@ def build_eight_area_impact_preview(
     *,
     old_rule_text: str,
     new_rule_text: str,
+    verified_facts: Sequence[str] = (),
     flagged_dates: Sequence[dict[str, str]] = (),
 ) -> list[dict[str, str]]:
-    """Construct the SPEC Section 8 8-area impact preview for a proposed change."""
+    """Construct the SPEC Section 8 8-area impact preview anchored on verified facts."""
     date_note = (
         f" Review target date(s): {', '.join(d['date'] for d in flagged_dates)}."
         if flagged_dates
         else ""
     )
+    facts_context = (
+        f" Grounded against {len(verified_facts)} verified fact(s)."
+        if verified_facts
+        else ""
+    )
     return [
         {
             "area": "Frontend",
-            "impact": f"Update UI controls from '{old_rule_text}' to support '{new_rule_text}'.",
+            "impact": (
+                f"Update UI controls from '{old_rule_text}' to support '{new_rule_text}'."
+            ),
         },
         {
             "area": "Backend",
@@ -208,7 +216,10 @@ def build_eight_area_impact_preview(
         },
         {
             "area": "External Dependencies",
-            "impact": "Verify external provider/API capabilities needed for the updated behavior.",
+            "impact": (
+                "Verify external payment/provider refund API capabilities needed for "
+                f"'{new_rule_text}'."
+            ),
         },
         {
             "area": "Testing",
@@ -216,13 +227,13 @@ def build_eight_area_impact_preview(
         },
         {
             "area": "Delivery Commitments",
-            "impact": f"Re-assess scope impact before locking delivery.{date_note}",
+            "impact": f"Re-assess delivery commitments before locking scope.{date_note}",
         },
         {
             "area": "Existing Project Scope",
             "impact": (
                 f"Retires '{old_rule_text}' ONLY upon explicit human approval; "
-                "existing baseline remains unchanged until approved."
+                f"other verified rules remain intact.{facts_context}"
             ),
         },
     ]

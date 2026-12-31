@@ -695,6 +695,92 @@
         }
       }
     },
+    "/projects/{project_id}/simulate": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Simulate Answers",
+        "description": "Deterministically simulate answer impact using stored scenarios (no LLM, no DB writes).",
+        "operationId": "simulate_answers_projects__project_id__simulate_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "X-Project-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Token"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimulateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimulateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/projects/{project_id}/questions/text": {
       "get": {
         "tags": [
@@ -2099,6 +2185,167 @@
         ],
         "title": "ReplyRequest",
         "description": "Follow-up client or freelancer reply (M2, M3, M4...) for multi-turn reconciliation."
+      },
+      "SimulateRequest": {
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionAnswerInput"
+            },
+            "type": "array",
+            "title": "Answers"
+          },
+          "decision_tiers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Decision Tiers"
+          }
+        },
+        "type": "object",
+        "title": "SimulateRequest",
+        "description": "Deterministic read-only simulation input using stored scenarios & open questions."
+      },
+      "SimulateResponse": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Project Id"
+          },
+          "is_simulation": {
+            "type": "boolean",
+            "title": "Is Simulation",
+            "default": true
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "default": "Simulated Preview (Read-Only \u2014 No Database Changes, No LLM Calls)"
+          },
+          "selected_scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/SimulatedScenarioRead"
+            },
+            "type": "array",
+            "title": "Selected Scenarios"
+          },
+          "added_features": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Added Features"
+          },
+          "added_permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Added Permissions"
+          },
+          "added_dependencies": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Added Dependencies"
+          },
+          "highest_complexity": {
+            "type": "string",
+            "title": "Highest Complexity",
+            "default": "low"
+          },
+          "remaining_open_questions": {
+            "type": "integer",
+            "title": "Remaining Open Questions",
+            "default": 0
+          },
+          "unresolved_question_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Unresolved Question Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id"
+        ],
+        "title": "SimulateResponse",
+        "description": "Read-only deterministic simulation output (zero LLM calls, zero DB writes)."
+      },
+      "SimulatedScenarioRead": {
+        "properties": {
+          "decision_key": {
+            "type": "string",
+            "title": "Decision Key"
+          },
+          "tier": {
+            "type": "string",
+            "title": "Tier"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "core_features": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Core Features"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Permissions"
+          },
+          "external_dependencies": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "External Dependencies"
+          },
+          "architecture_and_db": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Architecture And Db"
+          },
+          "testing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Testing"
+          },
+          "complexity": {
+            "type": "string",
+            "title": "Complexity"
+          },
+          "risk": {
+            "type": "string",
+            "title": "Risk"
+          }
+        },
+        "type": "object",
+        "required": [
+          "decision_key",
+          "tier",
+          "summary",
+          "complexity",
+          "risk"
+        ],
+        "title": "SimulatedScenarioRead",
+        "description": "Matched stored hypothesis scenario selected during simulation."
       },
       "ValidationError": {
         "properties": {

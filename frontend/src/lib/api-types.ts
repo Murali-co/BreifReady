@@ -148,6 +148,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{project_id}/simulate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Simulate Answers
+         * @description Deterministically simulate answer impact using stored scenarios (no LLM, no DB writes).
+         */
+        post: operations["simulate_answers_projects__project_id__simulate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{project_id}/questions/text": {
         parameters: {
             query?: never;
@@ -786,6 +806,85 @@ export interface components {
             /** Idempotency Key */
             idempotency_key?: string | null;
         };
+        /**
+         * SimulateRequest
+         * @description Deterministic read-only simulation input using stored scenarios & open questions.
+         */
+        SimulateRequest: {
+            /** Answers */
+            answers?: components["schemas"]["QuestionAnswerInput"][];
+            /** Decision Tiers */
+            decision_tiers?: {
+                [key: string]: string;
+            };
+        };
+        /**
+         * SimulateResponse
+         * @description Read-only deterministic simulation output (zero LLM calls, zero DB writes).
+         */
+        SimulateResponse: {
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /**
+             * Is Simulation
+             * @default true
+             */
+            is_simulation: boolean;
+            /**
+             * Label
+             * @default Simulated Preview (Read-Only — No Database Changes, No LLM Calls)
+             */
+            label: string;
+            /** Selected Scenarios */
+            selected_scenarios?: components["schemas"]["SimulatedScenarioRead"][];
+            /** Added Features */
+            added_features?: string[];
+            /** Added Permissions */
+            added_permissions?: string[];
+            /** Added Dependencies */
+            added_dependencies?: string[];
+            /**
+             * Highest Complexity
+             * @default low
+             */
+            highest_complexity: string;
+            /**
+             * Remaining Open Questions
+             * @default 0
+             */
+            remaining_open_questions: number;
+            /** Unresolved Question Ids */
+            unresolved_question_ids?: string[];
+        };
+        /**
+         * SimulatedScenarioRead
+         * @description Matched stored hypothesis scenario selected during simulation.
+         */
+        SimulatedScenarioRead: {
+            /** Decision Key */
+            decision_key: string;
+            /** Tier */
+            tier: string;
+            /** Summary */
+            summary: string;
+            /** Core Features */
+            core_features?: string[];
+            /** Permissions */
+            permissions?: string[];
+            /** External Dependencies */
+            external_dependencies?: string[];
+            /** Architecture And Db */
+            architecture_and_db?: string[];
+            /** Testing */
+            testing?: string[];
+            /** Complexity */
+            complexity: string;
+            /** Risk */
+            risk: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -1141,6 +1240,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VersionDiffResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    simulate_answers_projects__project_id__simulate_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Project-Token"?: string | null;
+                Authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SimulateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulateResponse"];
                 };
             };
             /** @description Validation Error */

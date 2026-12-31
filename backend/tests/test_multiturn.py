@@ -229,7 +229,7 @@ async def test_golden_multiturn_m1_m2_v1_m3_conflict_m4_v2_and_diff(
 
     assert len(ws4["proposed_changes"]) == 1
     proposal = ws4["proposed_changes"][0]
-    assert proposal["status"] == "pending_approval"
+    assert proposal["status"] == "Proposed"
     areas = [a["area"] for a in proposal["impact_preview"]]
     assert areas == list(IMPACT_AREAS)
 
