@@ -113,6 +113,8 @@ class DecisionScenarios(BaseModel):
     risk: int | None = None
     effort: float | None = None
     scenario_pairs: list[Literal["A-B", "A-C", "B-C"]] | None = None
+    question_text: str | None = None
+    question_options: list[str] | None = None
 
 
 class DivergenceLLMOutput(BaseModel):
@@ -160,6 +162,8 @@ class DecisionDivergence:
     effort: float | None = None
     scenario_pairs: tuple[Literal["A-B", "A-C", "B-C"], ...] = ()
     ratings_source: Literal["llm", "fallback"] = "fallback"
+    question_text: str | None = None
+    question_options: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -302,7 +306,10 @@ def build_divergence_system_prompt() -> str:
         "3. For each open decision, also rate impact (integer 1-5), risk (integer 1-5), "
         "and effort (number 1-5) for THIS specific client, plus scenario_pairs "
         "(subset of ['A-B', 'A-C', 'B-C']) that the client's answer separates.\n"
-        "4. Never invent hour estimates, dollar costs, or calendar deadlines."
+        "4. Also write question_text (plain-English question for a non-technical client, "
+        "no jargon, asking for an exact calendar date if timeline is vague/relative) and "
+        "question_options (2-3 short choices under 12 words each; do not include Other/Not sure).\n"
+        "5. Never invent hour estimates, dollar costs, or calendar deadlines."
     )
 
 
@@ -423,6 +430,16 @@ async def generate_divergence(
                 effort=valid_effort if has_valid_ratings else None,
                 scenario_pairs=valid_pairs if has_valid_ratings else (),
                 ratings_source="llm" if has_valid_ratings else "fallback",
+                question_text=(
+                    decision.question_text.strip()
+                    if decision.question_text and decision.question_text.strip()
+                    else None
+                ),
+                question_options=tuple(
+                    opt.strip()
+                    for opt in (decision.question_options or [])
+                    if opt and opt.strip()
+                ),
             )
         )
 

@@ -87,7 +87,7 @@ async def test_429_and_5xx_retry_with_fallback_and_backoff_within_4_calls() -> N
         backoff_base_seconds=0.25,
         sleep_fn=fake_sleep,
     )
-    budget = CallBudget()
+    budget = CallBudget(max_calls=4)
     result1 = await client.generate_structured(
         stage="extraction",
         system_instruction="sys",
@@ -137,7 +137,7 @@ async def test_bad_json_and_schema_errors_handled_within_4_calls() -> None:
         backoff_base_seconds=0.1,
         sleep_fn=no_sleep,
     )
-    budget = CallBudget()
+    budget = CallBudget(max_calls=4)
     result1 = await client.generate_structured(
         stage="extraction",
         system_instruction="sys",
@@ -179,7 +179,7 @@ async def test_persistent_429_stops_at_4_calls() -> None:
         backoff_base_seconds=0.0,
         sleep_fn=no_sleep,
     )
-    budget = CallBudget()
+    budget = CallBudget(max_calls=4)
     with pytest.raises(LLMClientError, match="failed after 2 attempt"):
         await client.generate_structured(
             stage="extraction",

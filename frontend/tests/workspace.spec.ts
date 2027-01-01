@@ -146,6 +146,8 @@ test("5-tab M1-M4 workflow, keyboard tabs, state preservation, light+dark screen
   await expect(dialogHeading).toBeHidden();
 
   await approveBtn.click();
+  await page.getByLabel(/I have reviewed all .* flagged items/i).check();
+  await page.getByLabel(/I have read and verified the latest client reply/i).check();
   await page.getByRole("button", { name: /Confirm Baseline Approval/i }).click();
   await expect(page.getByText(/Baseline v1 approved/i).first()).toBeVisible();
 
@@ -163,12 +165,22 @@ test("5-tab M1-M4 workflow, keyboard tabs, state preservation, light+dark screen
   await replyBox.fill(GOLDEN_M4);
   await page.getByRole("button", { name: /Submit Follow-up Reply/i }).click();
   await expect(page.getByRole("heading", { name: /8-Area Impact Preview/i })).toBeVisible();
+  await expect(page.getByText(/Awaiting your approval/i)).toBeVisible();
 
   await approveTab.click();
+  // Version v2 is NOT saved until Approve is clicked (only v1 exists)
+  await expect(
+    page.getByRole("heading", { name: /Version History & Visual Diff \(1\)/i }),
+  ).toBeVisible();
   await approveBtn.click();
+  await page.getByLabel(/I have reviewed all .* flagged items/i).check();
+  await page.getByLabel(/I have read and verified the latest client reply/i).check();
   await expect(page.getByLabel(/Apply .* Proposed change resolution/i)).toBeChecked();
   await page.getByRole("button", { name: /Confirm Baseline Approval/i }).click();
   await expect(page.getByText(/Baseline v2 approved/i).first()).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: /Version History & Visual Diff \(2\)/i }),
+  ).toBeVisible();
 
   await page.getByRole("button", { name: "Compare Versions" }).click();
   const diffOut = page.getByTestId("version-diff-output");

@@ -349,6 +349,7 @@ async def test_reply_regenerates_scenarios_questions_counts_once_and_resolves_na
                 ),
                 30,
             ),
+            (json.dumps({"conflicts": []}), 15),
             (
                 json.dumps(
                     {
@@ -418,8 +419,8 @@ async def test_reply_regenerates_scenarios_questions_counts_once_and_resolves_na
         and c["subtype"] == "Unclear • Conflict Flagged"
         for c in w2["claims"]
     )
-    # Req 4: Count each open item once (1 timeline Unclear + 1 open conflict = 2, NOT 3 or 4)
-    assert w2["blockers_count"] == 2
+    # Req 4: Count each open item once (1 timeline + 2 unmapped M1 sentences + 1 conflict = 4)
+    assert w2["blockers_count"] == 4
     # Req 2: Regenerated scenarios & conflict question options
     assert any(h["decision_key"] == "online_pickup_conflict" for h in w2["hypotheses"])
     q1 = w2["questions"][0]
@@ -448,6 +449,7 @@ async def test_reply_regenerates_scenarios_questions_counts_once_and_resolves_na
                 ),
                 25,
             ),
+            (json.dumps({"conflicts": []}), 15),
             (
                 json.dumps(
                     {

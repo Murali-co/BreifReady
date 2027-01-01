@@ -188,6 +188,41 @@ _STOPWORDS: frozenset[str] = frozenset(
     }
 )
 
+_GENERIC_PLACEHOLDER_WORDS: frozenset[str] = frozenset(
+    {
+        "app",
+        "application",
+        "apps",
+        "business",
+        "businesses",
+        "company",
+        "companies",
+        "i",
+        "me",
+        "my",
+        "platform",
+        "portal",
+        "product",
+        "project",
+        "service",
+        "site",
+        "software",
+        "solution",
+        "something",
+        "startup",
+        "system",
+        "thing",
+        "tool",
+        "us",
+        "web",
+        "website",
+        "websites",
+        "work",
+        "you",
+        "your",
+    }
+)
+
 
 @dataclass(frozen=True)
 class VerifierConfig:
@@ -627,6 +662,12 @@ def verify_claim(
     is_exclusion = clause_negated and claim_negated
     is_client_duty = is_client_duty_clause or parsed.proposed_subtype == "Confirmed • Client Duty"
 
+    placeholder_stems = {_stem_token(w) for w in _GENERIC_PLACEHOLDER_WORDS} | {
+        _stem_token(t) for t in cfg.vague_terms
+    }
+    concrete_stems = _content_stems(parsed.claim_text) - placeholder_stems
+    is_underspecified = (not is_exclusion) and (not is_client_duty) and (len(concrete_stems) == 0)
+
     target_subtype: ClaimSubtype | None = None
     if is_exclusion:
         target_subtype = "Confirmed • Exclusion"
@@ -671,8 +712,13 @@ def verify_claim(
         )
 
     if pred.label == "entailment" and pred.score >= cfg.nli_thresholds.entailment_min:
-        if is_vague:
-            if relative_date_hits and not vague_hits:
+        if is_vague or is_underspecified:
+            if is_underspecified and not is_vague:
+                vague_reason = (
+                    "Underspecified request: no concrete product type, domain, "
+                    "or feature specified."
+                )
+            elif relative_date_hits and not vague_hits:
                 vague_reason = (
                     "Relative or unanchored date requires an exact calendar date: "
                     f"{', '.join(relative_date_hits)}."
