@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://briefready:briefready@localhost:5433/briefready"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
-    gemini_fallback_model: str = "gemini-2.5-flash"
+    gemini_fallback_model: str = "gemini-3.1-flash-lite"
     nli_model_path: str = "./models/nli-deberta-v3-small-onnx"
     llm_mode: Literal["live", "replay", "off"] = "off"
     rate_limit_per_minute: int = 120

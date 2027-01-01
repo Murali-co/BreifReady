@@ -1,0 +1,159 @@
+{
+  "decisions": [
+    {
+      "decision_key": "admin_dashboard",
+      "dimension": "pages_screens",
+      "interpretations": [
+        {
+          "tier": "Minimal",
+          "summary": "View paid orders only (read-only)",
+          "core_features": [
+            "View paid orders only (read-only)",
+            "Paid order list and order detail view"
+          ],
+          "permissions": [
+            "Single admin login"
+          ],
+          "external_dependencies": [
+            "Stripe Checkout webhook/session status"
+          ],
+          "architecture_and_db": [
+            "Read-only orders projection table"
+          ],
+          "testing": [
+            "Read-only order listing tests",
+            "Auth guard tests for single admin"
+          ],
+          "complexity": "low",
+          "risk": "Low operational risk; read-only visibility only"
+        },
+        {
+          "tier": "Intermediate",
+          "summary": "Dispatch and order status with tracking ID",
+          "core_features": [
+            "View paid orders",
+            "Dispatch and order status updates with tracking ID"
+          ],
+          "permissions": [
+            "Staff and viewer roles"
+          ],
+          "external_dependencies": [
+            "Stripe Checkout webhook/session status",
+            "Carrier tracking number format validation"
+          ],
+          "architecture_and_db": [
+            "Orders table with fulfillment status and tracking_id columns",
+            "Role column on admin users"
+          ],
+          "testing": [
+            "Role permission matrix tests",
+            "Status transition and tracking ID tests"
+          ],
+          "complexity": "medium",
+          "risk": "Medium operational risk if staff updates wrong order status"
+        },
+        {
+          "tier": "Comprehensive",
+          "summary": "Full/partial refunds, filter/export audit log, RBAC, refund API, idempotency",
+          "core_features": [
+            "View paid orders",
+            "Dispatch and order status with tracking ID",
+            "Full/partial refunds",
+            "Filter/export audit log"
+          ],
+          "permissions": [
+            "RBAC across manager, staff, and viewer roles"
+          ],
+          "external_dependencies": [
+            "Stripe Checkout",
+            "Stripe Refund API"
+          ],
+          "architecture_and_db": [
+            "Refund transactions table with idempotency keys",
+            "Immutable audit_log export pipeline"
+          ],
+          "testing": [
+            "Refund API idempotency tests",
+            "RBAC enforcement and audit log export tests"
+          ],
+          "complexity": "high",
+          "risk": "High financial risk due to refund execution and idempotency requirements"
+        }
+      ]
+    },
+    {
+      "decision_key": "checkout_provider",
+      "dimension": "integrations_payments",
+      "interpretations": [
+        {
+          "tier": "Minimal",
+          "summary": "Single hosted checkout redirect (Stripe Checkout)",
+          "core_features": [
+            "Hosted checkout session creation",
+            "Payment confirmation redirect"
+          ],
+          "permissions": [
+            "Guest shopper checkout (no customer accounts)"
+          ],
+          "external_dependencies": [
+            "Stripe Checkout"
+          ],
+          "architecture_and_db": [
+            "Checkout session ID on orders"
+          ],
+          "testing": [
+            "Webhook signature verification tests"
+          ],
+          "complexity": "low",
+          "risk": "Low risk; PCI scope offloaded to hosted provider"
+        },
+        {
+          "tier": "Intermediate",
+          "summary": "Hosted checkout with multi-method payment options",
+          "core_features": [
+            "Hosted checkout with cards and wallets",
+            "Automated tax and shipping calculation"
+          ],
+          "permissions": [
+            "Guest shopper checkout (no customer accounts)"
+          ],
+          "external_dependencies": [
+            "Stripe Checkout",
+            "Tax rate lookup"
+          ],
+          "architecture_and_db": [
+            "Line-item breakdown and tax fields on orders"
+          ],
+          "testing": [
+            "Tax and shipping calculation edge-case tests"
+          ],
+          "complexity": "medium",
+          "risk": "Medium risk around tax/shipping mismatch on webhooks"
+        },
+        {
+          "tier": "Comprehensive",
+          "summary": "Multi-provider hosted checkout orchestration with failover",
+          "core_features": [
+            "Provider abstraction across Stripe and regional gateways",
+            "Multi-currency settlement"
+          ],
+          "permissions": [
+            "Guest shopper checkout (no customer accounts)"
+          ],
+          "external_dependencies": [
+            "Stripe Checkout",
+            "Secondary regional gateway"
+          ],
+          "architecture_and_db": [
+            "Payment provider adapter and ledger reconciliation table"
+          ],
+          "testing": [
+            "Failover and reconciliation integration tests"
+          ],
+          "complexity": "high",
+          "risk": "High integration and reconciliation risk across gateways"
+        }
+      ]
+    }
+  ]
+}

@@ -67,7 +67,7 @@ def _live_settings() -> Settings:
 
 
 async def test_429_and_5xx_retry_with_fallback_and_backoff_within_4_calls() -> None:
-    """429 and 503 trigger exponential backoff and fallback model within 4 calls."""
+    """429 and 503 trigger backoff and fallback within 2 attempts/stage and 4 calls total."""
     sleep_calls: list[float] = []
 
     async def fake_sleep(delay: float) -> None:
@@ -76,8 +76,9 @@ async def test_429_and_5xx_retry_with_fallback_and_backoff_within_4_calls() -> N
     invoker = ScriptedInvoker(
         [
             genai_errors.APIError(429, {"error": {"message": "rate limited"}}),
+            ('{"answer": "ok1", "count": 1}', 100),
             genai_errors.APIError(503, {"error": {"message": "unavailable"}}),
-            ('{"answer": "ok", "count": 2}', 120),
+            ('{"answer": "ok2", "count": 2}', 120),
         ]
     )
     client = LLMClient(
@@ -87,36 +88,47 @@ async def test_429_and_5xx_retry_with_fallback_and_backoff_within_4_calls() -> N
         sleep_fn=fake_sleep,
     )
     budget = CallBudget()
-    result = await client.generate_structured(
+    result1 = await client.generate_structured(
         stage="extraction",
         system_instruction="sys",
         user_content="user",
         response_schema=SampleSchema,
         budget=budget,
     )
+    result2 = await client.generate_structured(
+        stage="divergence",
+        system_instruction="sys",
+        user_content="user",
+        response_schema=SampleSchema,
+        budget=budget,
+    )
 
-    assert result.data == SampleSchema(answer="ok", count=2)
-    assert result.mode == "live"
-    assert result.is_verified_live is True
-    assert result.calls_used == 3
-    assert budget.calls_used == 3
-    assert budget.remaining == 1
+    assert result1.data == SampleSchema(answer="ok1", count=1)
+    assert result2.data == SampleSchema(answer="ok2", count=2)
+    assert result2.mode == "live"
+    assert result2.is_verified_live is True
+    assert result1.calls_used == 2
+    assert result2.calls_used == 2
+    assert budget.calls_used == 4
+    assert budget.remaining == 0
     assert invoker.calls[0]["model"] == "gemini-3.5-flash-lite"
     assert invoker.calls[1]["model"] == "gemini-2.5-flash"
-    assert invoker.calls[2]["model"] == "gemini-2.5-flash"
-    assert sleep_calls == [0.25, 0.5]
+    assert invoker.calls[2]["model"] == "gemini-3.5-flash-lite"
+    assert invoker.calls[3]["model"] == "gemini-2.5-flash"
+    assert sleep_calls == [0.25, 0.25]
 
 
 async def test_bad_json_and_schema_errors_handled_within_4_calls() -> None:
-    """Malformed JSON and invalid schema responses retry/fallback within 4-call budget."""
+    """Malformed JSON/schema errors retry/fallback within 2/stage and 4-call budget."""
     async def no_sleep(_: float) -> None:
         return None
 
     invoker = ScriptedInvoker(
         [
             ("{broken json", 10),
+            ('{"answer": "recovered1", "count": 5}', 45),
             ('{"answer": "missing count"}', 12),
-            ('{"answer": "recovered", "count": 7}', 55),
+            ('{"answer": "recovered2", "count": 7}', 55),
         ]
     )
     client = LLMClient(
@@ -126,21 +138,29 @@ async def test_bad_json_and_schema_errors_handled_within_4_calls() -> None:
         sleep_fn=no_sleep,
     )
     budget = CallBudget()
-    result = await client.generate_structured(
+    result1 = await client.generate_structured(
         stage="extraction",
         system_instruction="sys",
         user_content="user",
         response_schema=SampleSchema,
         budget=budget,
     )
+    result2 = await client.generate_structured(
+        stage="divergence",
+        system_instruction="sys",
+        user_content="user",
+        response_schema=SampleSchema,
+        budget=budget,
+    )
 
-    assert result.data == SampleSchema(answer="recovered", count=7)
-    assert budget.calls_used == 3
-    assert budget.total_tokens == 55
+    assert result1.data == SampleSchema(answer="recovered1", count=5)
+    assert result2.data == SampleSchema(answer="recovered2", count=7)
+    assert budget.calls_used == 4
+    assert budget.total_tokens == 100
 
 
 async def test_persistent_429_stops_at_4_calls() -> None:
-    """Persistent 429 never exceeds the 4-call budget."""
+    """Persistent 429 stops at 2 attempts per stage and never exceeds the 4-call budget."""
     async def no_sleep(_: float) -> None:
         return None
 
@@ -160,7 +180,7 @@ async def test_persistent_429_stops_at_4_calls() -> None:
         sleep_fn=no_sleep,
     )
     budget = CallBudget()
-    with pytest.raises(LLMBudgetExhaustedError):
+    with pytest.raises(LLMClientError, match="failed after 2 attempt"):
         await client.generate_structured(
             stage="extraction",
             system_instruction="sys",
@@ -168,8 +188,27 @@ async def test_persistent_429_stops_at_4_calls() -> None:
             response_schema=SampleSchema,
             budget=budget,
         )
+    assert budget.calls_used == 2
 
+    with pytest.raises(LLMBudgetExhaustedError):
+        await client.generate_structured(
+            stage="divergence",
+            system_instruction="sys",
+            user_content="user",
+            response_schema=SampleSchema,
+            budget=budget,
+        )
     assert budget.calls_used == 4
+
+    with pytest.raises(LLMBudgetExceededError):
+        await client.generate_structured(
+            stage="question_wording",
+            system_instruction="sys",
+            user_content="user",
+            response_schema=SampleSchema,
+            budget=budget,
+        )
+
     assert len(invoker.calls) == 4
 
 

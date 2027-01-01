@@ -100,6 +100,7 @@ class ProposedChangeRead(BaseModel):
     old_rule_text: str
     new_rule_text: str
     status: str
+    source: str = "template"
     impact_preview: list[ImpactAreaRead] = Field(default_factory=list)
     date_flags: list[dict[str, str]] = Field(default_factory=list)
 
@@ -148,6 +149,7 @@ class ProjectWorkspaceResponse(BaseModel):
     messages: list[MessageRead] = Field(default_factory=list)
     latest_run: AnalysisRunRead | None = None
     is_verified_live: bool = False
+    template_fallbacks: list[str] = Field(default_factory=list)
     claims: list[ClaimWithEvidenceRead] = Field(default_factory=list)
     blocked_suggestions: list[BlockedSuggestionRead] = Field(default_factory=list)
     hypotheses: list[HypothesisRead] = Field(default_factory=list)

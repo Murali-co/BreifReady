@@ -25,6 +25,7 @@ import type {
   VersionDiffResponse,
 } from "@/lib/api";
 import { Phase10Panels } from "@/components/Phase10Panels";
+import { formatDimensionLabel } from "@/lib/labels";
 import { Badge, type BadgeVariant } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -295,7 +296,14 @@ export function ReviewWorkspacePane({
                   className="rounded-xl border border-indigo-500/35 bg-indigo-500/5 p-4 space-y-3.5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Badge variant="unclear">Status: {prop.status}</Badge>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="unclear">Status: {prop.status}</Badge>
+                      {prop.source === "live" ? (
+                        <Badge variant="confirmed">Gemini Live</Badge>
+                      ) : (
+                        <Badge variant="unclear">Template Fallback</Badge>
+                      )}
+                    </div>
                     <span className="text-[11px] text-[var(--text-muted)]">
                       Approve baseline to retire only the replaced rule
                     </span>
@@ -381,9 +389,9 @@ export function ReviewWorkspacePane({
                                   {claim.claim_text}
                                 </p>
                                 <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
-                                  <code className="rounded bg-[var(--surface-elevated)] px-1.5 py-0.5 text-[11px]">
-                                    {claim.dimension}
-                                  </code>
+                                  <span className="rounded bg-[var(--surface-elevated)] px-1.5 py-0.5 text-[11px] font-medium">
+                                    {formatDimensionLabel(claim.dimension)}
+                                  </span>
                                   {firstEv && (
                                     <span
                                       className="font-mono text-[11px] rounded border border-[var(--border-subtle)] px-1.5 py-0.5 opacity-60 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
@@ -535,7 +543,12 @@ export function ReviewWorkspacePane({
               <GitBranch className="h-4 w-4 text-indigo-400" aria-hidden="true" />
               <span>Scope Divergence (Hypotheses Only)</span>
             </CardTitle>
-            <Badge variant="indigo">Hypothetical Only • Never Copied to Baseline</Badge>
+            <div className="flex flex-wrap items-center gap-2">
+              {workspace.template_fallbacks?.includes("divergence") && (
+                <Badge variant="unclear">Template Fallback</Badge>
+              )}
+              <Badge variant="indigo">Hypothetical Only • Never Copied to Baseline</Badge>
+            </div>
           </CardHeader>
           <CardContent>
             {hypothesesByDecision.size === 0 ? (
@@ -576,9 +589,9 @@ export function ReviewWorkspacePane({
                         className="border-b border-[var(--border-subtle)] align-top last:border-b-0"
                       >
                         <th scope="row" className="p-2.5 font-semibold">
-                          <code className="rounded bg-[var(--surface-elevated)] px-1.5 py-0.5 text-[11px]">
-                            {decisionKey}
-                          </code>
+                          <span className="rounded bg-[var(--surface-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--text-primary)]">
+                            {formatDimensionLabel(decisionKey)}
+                          </span>
                         </th>
                         {(["Minimal", "Intermediate", "Comprehensive"] as const).map((tierName) => {
                           const sc = tiers[tierName];
@@ -627,7 +640,12 @@ export function ReviewWorkspacePane({
               <MessageCircleQuestion className="h-4 w-4 text-indigo-400" aria-hidden="true" />
               <span>Ranked Client Questions ({workspace.questions.length} / 5 max)</span>
             </CardTitle>
-            <Badge variant="neutral">Prioritized by Impact</Badge>
+            <div className="flex flex-wrap items-center gap-2">
+              {workspace.template_fallbacks?.includes("question_wording") && (
+                <Badge variant="unclear">Template Fallback</Badge>
+              )}
+              <Badge variant="neutral">Prioritized by Impact</Badge>
+            </div>
           </CardHeader>
 
           <CardContent>

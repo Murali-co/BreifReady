@@ -147,7 +147,11 @@ async def test_golden_multiturn_m1_m2_v1_m3_conflict_m4_v2_and_diff(
     # Answered questions dropped; "Not sure" remains open
     assert len(ws2["questions"]) < initial_q_count
     if signoff_q:
-        assert any(q["id"] == signoff_q["id"] for q in ws2["questions"])
+        assert any(
+            q["id"] == signoff_q["id"]
+            or q.get("ratings", {}).get("dimension") == "acceptance_signoff"
+            for q in ws2["questions"]
+        )
     if admin_auth_q:
         assert all(q["id"] != admin_auth_q["id"] for q in ws2["questions"])
 

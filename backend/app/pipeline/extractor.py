@@ -1,10 +1,11 @@
 """Single-call structured claim extractor across the 13 scoping dimensions."""
 
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 from app.llm.client import CallBudget, LLMClient
 from app.pipeline.normalizer import (
@@ -13,6 +14,8 @@ from app.pipeline.normalizer import (
     resolve_quote_offsets,
 )
 from app.schemas.domain import DIMENSIONS, ClaimClassification, Dimension, LLMMode
+
+logger = logging.getLogger("app.extractor")
 
 MAX_EXTRACTION_CANDIDATES = 40
 
@@ -69,10 +72,19 @@ class ExtractionOutput(BaseModel):
 
     @field_validator("candidates", mode="before")
     @classmethod
-    def cap_candidates(cls, value: object) -> object:
-        if isinstance(value, list):
-            return value[:MAX_EXTRACTION_CANDIDATES]
-        return value
+    def filter_and_cap_candidates(cls, value: object) -> object:
+        if not isinstance(value, list):
+            return value
+        valid: list[ExtractedCandidate] = []
+        dropped = 0
+        for raw_item in value[:MAX_EXTRACTION_CANDIDATES]:
+            try:
+                valid.append(ExtractedCandidate.model_validate(raw_item))
+            except ValidationError:
+                dropped += 1
+        if dropped:
+            logger.warning("extraction_dropped_invalid_candidates count=%d", dropped)
+        return valid
 
 
 @dataclass(frozen=True)
@@ -112,7 +124,11 @@ def build_extraction_system_prompt() -> str:
         "4. Never output character offsets. For non-Missing items, return an exact verbatim "
         "quote, the sentence_id (e.g. M1.S1), and the 1-based occurrence index.\n"
         "5. For Missing topics not stated in the messages, set quote=null, sentence_id=null, "
-        "and proposed_classification='Missing'."
+        "and proposed_classification='Missing'.\n"
+        "6. Never mark a topic as Missing if the client already stated or excluded it.\n"
+        "7. If staff, admin, or manager features (e.g. dashboard, staff booking view) are "
+        "mentioned without login or access rules, include authentication_access as Missing.\n"
+        "8. Extract relative dates (e.g. 'next week', 'by Friday', 'before Easter') literally."
     )
 
 

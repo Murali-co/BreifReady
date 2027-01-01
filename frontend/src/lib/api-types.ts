@@ -672,6 +672,8 @@ export interface components {
              * @default false
              */
             is_verified_live: boolean;
+            /** Template Fallbacks */
+            template_fallbacks?: string[];
             /** Claims */
             claims?: components["schemas"]["ClaimWithEvidenceRead"][];
             /** Blocked Suggestions */
@@ -717,6 +719,11 @@ export interface components {
             new_rule_text: string;
             /** Status */
             status: string;
+            /**
+             * Source
+             * @default template
+             */
+            source: string;
             /** Impact Preview */
             impact_preview?: components["schemas"]["ImpactAreaRead"][];
             /** Date Flags */

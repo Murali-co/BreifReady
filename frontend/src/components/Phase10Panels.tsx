@@ -19,6 +19,8 @@ import type {
   SimulateResponse,
   VersionDiffResponse,
 } from "@/lib/api";
+import { computeVerificationCoverage } from "@/lib/coverage";
+import { formatDimensionLabel } from "@/lib/labels";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -88,12 +90,11 @@ export function Phase10Panels({
     ],
     [workspace.brief_summary],
   );
-  const totalAuditedClaims =
-    verifiedScopeItems.length + workspace.brief_summary.to_be_confirmed.length;
-  const verificationCoveragePct =
-    totalAuditedClaims > 0
-      ? Math.round((verifiedScopeItems.length / totalAuditedClaims) * 100)
-      : 0;
+  const coverage = useMemo(
+    () => computeVerificationCoverage(workspace.brief_summary),
+    [workspace.brief_summary],
+  );
+  const verificationCoveragePct = coverage.percentage;
   const openConflicts = workspace.conflicts.filter((c) => c.status === "open");
   const unclearCount = workspace.brief_summary.to_be_confirmed.filter(
     (c) => c.classification === "Unclear",
@@ -178,7 +179,7 @@ export function Phase10Panels({
                     <span>Verification Coverage</span>
                   </h3>
                   <span className="font-mono text-sm font-bold text-emerald-900 dark:text-emerald-200">
-                    {verificationCoveragePct}% ({verifiedScopeItems.length}/{totalAuditedClaims})
+                    {verificationCoveragePct}% ({coverage.verifiedCount}/{coverage.totalCount})
                   </span>
                 </div>
                 <div
@@ -284,7 +285,10 @@ export function Phase10Panels({
                           {item.claim_text}
                         </label>
                         <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                          <code>{item.dimension}</code> • {item.subtype ?? item.classification}
+                          <span className="font-medium text-[var(--text-primary)]">
+                            {formatDimensionLabel(item.dimension)}
+                          </span>{" "}
+                          • {item.subtype ?? item.classification}
                         </p>
                       </div>
                     </div>
@@ -352,7 +356,9 @@ export function Phase10Panels({
                       </span>
                     </div>
                     <p className="text-xs text-[var(--text-muted)]">
-                      <code>{item.dimension}</code>
+                      <span className="text-xs text-[var(--text-muted)] font-medium">
+                        {formatDimensionLabel(item.dimension)}
+                      </span>
                       {item.reason ? ` • ${item.reason}` : ""}
                     </p>
                   </div>
@@ -399,7 +405,10 @@ export function Phase10Panels({
                         htmlFor={`sim-tier-${decKey}`}
                         className="block text-xs font-medium mb-1 text-[var(--text-muted)]"
                       >
-                        Scenario Tier for <code>{decKey}</code>
+                        Scenario Tier for{" "}
+                        <span className="font-semibold text-[var(--text-primary)]">
+                          {formatDimensionLabel(decKey)}
+                        </span>
                       </label>
                       <select
                         id={`sim-tier-${decKey}`}
@@ -431,12 +440,13 @@ export function Phase10Panels({
                       </label>
                       <select
                         id={`sim-q-${q.id}`}
-                        value={simAnswers[q.id] ?? "Not sure"}
+                        value={simAnswers[q.id] ?? ""}
                         onChange={(e) =>
                           setSimAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
                         }
                         className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/60 px-3 py-2 text-xs text-[var(--text-primary)]"
                       >
+                        <option value="">Unselected (keep open)</option>
                         {q.options.map((opt) => (
                           <option key={opt} value={opt}>
                             {opt}

@@ -10,7 +10,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "gen:types": "openapi-typescript ../shared/openapi.json -o src/lib/api-types.ts",
-    "test": "node --test src/lib/codepoints.test.ts src/lib/redact.test.ts",
+    "test": "node --test src/lib/codepoints.test.ts src/lib/redact.test.ts src/lib/labels.test.ts src/lib/coverage.test.ts",
     "test:e2e": "NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost HTTP_PROXY= HTTPS_PROXY= http_proxy= https_proxy= playwright test"
   },
   "dependencies": {

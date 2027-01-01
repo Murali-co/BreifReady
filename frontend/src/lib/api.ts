@@ -37,10 +37,11 @@ export type VersionDiffResponse = Omit<
 export type ImpactAreaRead = components["schemas"]["ImpactAreaRead"];
 export type ProposedChangeRead = Omit<
   components["schemas"]["ProposedChangeRead"],
-  "impact_preview" | "date_flags"
+  "impact_preview" | "date_flags" | "source"
 > & {
   impact_preview: ImpactAreaRead[];
   date_flags: Record<string, string>[];
+  source: string;
 };
 
 export type ClaimWithEvidence = Omit<RawClaim, "evidences"> & {
@@ -79,6 +80,7 @@ export type ProjectWorkspaceResponse = Omit<
   brief_summary: BriefSummary;
   proposed_changes: ProposedChangeRead[];
   date_review_flags: Record<string, string>[];
+  template_fallbacks: string[];
   is_verified_live: boolean;
   blockers_count: number;
   hold_estimate: boolean;
@@ -137,8 +139,10 @@ function normalizeWorkspace(raw: RawWorkspace): ProjectWorkspaceResponse {
       ...p,
       impact_preview: p.impact_preview ?? [],
       date_flags: p.date_flags ?? [],
+      source: p.source ?? "template",
     })),
     date_review_flags: raw.date_review_flags ?? [],
+    template_fallbacks: raw.template_fallbacks ?? [],
     is_verified_live: raw.is_verified_live ?? false,
     blockers_count: raw.blockers_count ?? 0,
     hold_estimate: raw.hold_estimate ?? false,

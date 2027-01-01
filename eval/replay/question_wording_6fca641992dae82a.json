@@ -1,0 +1,46 @@
+{
+  "questions": [
+    {
+      "key": "dashboard_actions",
+      "text": "What actions should staff be able to perform inside the admin dashboard?",
+      "bounded_options": [
+        "View paid orders only (read-only)",
+        "Update dispatch status and tracking ID",
+        "Issue refunds and export audit logs"
+      ]
+    },
+    {
+      "key": "checkout_provider",
+      "text": "Which hosted checkout provider should handle shopper payments?",
+      "bounded_options": [
+        "Stripe Checkout",
+        "PayPal Checkout",
+        "Razorpay Checkout"
+      ]
+    },
+    {
+      "key": "launch_date_and_photos",
+      "text": "What is your target launch date, and when will the product photos be ready?",
+      "bounded_options": [
+        "Specific calendar date, photos ready before build",
+        "Flexible target window, photos ready mid-project"
+      ]
+    },
+    {
+      "key": "admin_auth",
+      "text": "Who needs to sign in to the admin dashboard and with which login method?",
+      "bounded_options": [
+        "Single admin with email and password",
+        "Multiple staff roles with email/SSO"
+      ]
+    },
+    {
+      "key": "signoff_and_modern_ref",
+      "text": "Who will approve launch sign-off, and do you have 1-2 reference sites for 'modern'?",
+      "bounded_options": [
+        "Project owner signs off with reference links",
+        "Team review sign-off with brand guidelines"
+      ]
+    }
+  ]
+}

@@ -56,17 +56,17 @@ from app.db.models import (
     Version,
 )
 from app.db.session import get_db_session
-from app.llm.client import CallBudget, LLMClient, ReplayStore
+from app.llm.client import CallBudget, LLMClient, LLMClientError, ReplayStore
 from app.pipeline.divergence import (
     assert_no_hypotheses_in_brief_or_snapshot,
     generate_divergence,
 )
 from app.pipeline.extractor import extract_candidates
 from app.pipeline.multiturn import (
-    build_eight_area_impact_preview,
     compute_version_diff,
     extract_explicit_dates,
     find_contradictions,
+    generate_eight_area_impact_preview,
     is_explicit_resolution_message,
 )
 from app.pipeline.nli import get_nli_model
@@ -246,8 +246,8 @@ async def build_workspace_response(
     to_be_confirmed = [c for c in active_claims if c.classification in ("Unclear", "Missing")]
 
     open_conflicts = sum(1 for cf in conflicts if cf.status == "open")
-    open_unclear_missing = len(to_be_confirmed)
-    blockers_count = open_conflicts + open_unclear_missing
+    non_conflict_tbc = [c for c in to_be_confirmed if c.subtype != "Unclear • Conflict Flagged"]
+    blockers_count = open_conflicts + len(non_conflict_tbc)
 
     applied_change_ids = {
         str(a.details.get("old_claim_id", ""))
@@ -267,6 +267,7 @@ async def build_workspace_response(
                 old_rule_text=str(log_entry.details.get("old_rule_text", "")),
                 new_rule_text=str(log_entry.details.get("new_rule_text", "")),
                 status="Proposed",
+                source=str(log_entry.details.get("impact_source", "template")),
                 impact_preview=[
                     ImpactAreaRead.model_validate(area)
                     for area in log_entry.details.get("impact_preview", [])
@@ -277,6 +278,16 @@ async def build_workspace_response(
 
     normalized_msgs = [_message_orm_to_normalized(m) for m in messages]
     date_flags = extract_explicit_dates(normalized_msgs)
+    template_fallbacks = (
+        [
+            str(e["template_fallback"])
+            for e in (latest_run.errors or [])
+            if isinstance(e, dict) and "template_fallback" in e
+        ]
+        if latest_run
+        else []
+    )
+    is_verified_live = bool(latest_run and latest_run.mode == "live" and not template_fallbacks)
 
     return ProjectWorkspaceResponse(
         project=ProjectMetaRead(
@@ -287,7 +298,8 @@ async def build_workspace_response(
         ),
         messages=[MessageRead.model_validate(m) for m in messages],
         latest_run=AnalysisRunRead.model_validate(latest_run) if latest_run else None,
-        is_verified_live=bool(latest_run and latest_run.mode == "live"),
+        is_verified_live=is_verified_live,
+        template_fallbacks=template_fallbacks,
         claims=claim_schemas,
         blocked_suggestions=[BlockedSuggestionRead.model_validate(b) for b in blocked],
         hypotheses=[HypothesisRead.model_validate(h) for h in hypotheses],
@@ -401,8 +413,16 @@ async def analyze_project(
     )
 
     if body.raw_text is not None:
-        next_turn = (existing_messages[-1].turn_number + 1) if existing_messages else 1
-        norm = normalize_message(body.raw_text, turn_number=next_turn, sender=body.sender)
+        if existing_messages:
+            raise APIError(
+                status_code=409,
+                code="project_already_has_message",
+                message=(
+                    "This project already has an initial message. "
+                    "Create a new project or use /reply for follow-up turns."
+                ),
+            )
+        norm = normalize_message(body.raw_text, turn_number=1, sender=body.sender)
         msg_row = Message(
             project_id=project.id,
             turn_number=norm.turn_number,
@@ -436,7 +456,7 @@ async def analyze_project(
         latency=pipeline_out.latency_seconds,
         tokens=pipeline_out.tokens,
         mode=pipeline_out.mode,
-        errors=[],
+        errors=[{"template_fallback": stage} for stage in pipeline_out.template_fallbacks],
     )
     session.add(run_row)
     await session.flush()
@@ -673,7 +693,9 @@ async def patch_claim(
     await session.commit()
     reloaded = (
         await session.execute(
-            select(Claim).options(selectinload(Claim.evidences)).where(Claim.id == claim.id)
+            select(Claim)
+            .options(selectinload(Claim.evidences))
+            .where(Claim.id == claim.id, Claim.project_id == project.id)
         )
     ).scalar_one()
     return ClaimPatchResponse(
@@ -1114,7 +1136,6 @@ async def reply_to_project(
             )
         )
 
-    explicit_resolution = is_explicit_resolution_message(new_norm.text)
     open_conflicts = list(
         (
             await session.execute(
@@ -1123,6 +1144,10 @@ async def reply_to_project(
         )
         .scalars()
         .all()
+    )
+    explicit_resolution = is_explicit_resolution_message(
+        new_norm.text,
+        has_open_conflicts=bool(open_conflicts),
     )
 
     conflicting_claim_keys: set[tuple[str, int, int]] = set()
@@ -1149,12 +1174,21 @@ async def reply_to_project(
         verified_fact_texts = [
             pc.claim_text for pc in prior_claims if pc.classification == "Confirmed"
         ]
-        impact_preview = build_eight_area_impact_preview(
+        impact_preview, impact_source = await generate_eight_area_impact_preview(
             old_rule_text=old_rule_text,
             new_rule_text=new_rule_summary,
             verified_facts=verified_fact_texts,
             flagged_dates=flagged_dates,
+            llm_client=llm_client,
+            budget=budget,
         )
+        if impact_source == "template":
+            run_row.errors = [
+                *list(run_row.errors or []),
+                {"template_fallback": "impact_preview"},
+            ]
+        run_row.llm_calls = budget.calls_used
+        run_row.tokens = budget.total_tokens
         session.add(
             AuditLog(
                 project_id=project.id,
@@ -1166,6 +1200,7 @@ async def reply_to_project(
                     "old_claim_id": target_old_id,
                     "old_rule_text": old_rule_text,
                     "new_rule_text": new_rule_summary,
+                    "impact_source": impact_source,
                     "impact_preview": impact_preview,
                     "date_flags": flagged_dates,
                 },
@@ -1241,6 +1276,14 @@ async def reply_to_project(
                     status="open",
                 )
             )
+            old_claim_row = next(
+                (pc for pc in prior_claims if str(pc.id) == contr.old_claim_id),
+                None,
+            )
+            if old_claim_row is not None:
+                old_claim_row.classification = "Unclear"
+                old_claim_row.subtype = "Unclear • Conflict Flagged"
+                old_claim_row.reason = contr.reason
 
         resolved_dims: set[str] = set()
         for res in new_verified_only:
@@ -1305,21 +1348,12 @@ async def reply_to_project(
             )
             for q_row in open_qs:
                 q_dim = str(q_row.ratings.get("dimension", ""))
-                q_text_low = q_row.text.lower()
-                if (
-                    q_dim in resolved_dims
-                    or "dashboard" in q_text_low
-                    and ("features_actions" in resolved_dims or "pages_screens" in resolved_dims)
-                    or "checkout" in q_text_low
-                    and "integrations_payments" in resolved_dims
-                    or "launch" in q_text_low
-                    and "timeline" in resolved_dims
-                ):
+                if q_dim in resolved_dims:
                     q_row.status = "resolved"
 
     await session.flush()
 
-    # 4. Recalculate remaining open questions (active conflicts always force rank 1, cap 5)
+    # 4. Regenerate scenarios & open questions via Gemini within the 4-call budget
     remaining_active_claims = list(
         (
             await session.execute(
@@ -1340,43 +1374,99 @@ async def reply_to_project(
         .scalars()
         .all()
     )
-    if active_conflicts_rows:
-        conflict_q_tuples: list[tuple[str, str, Any]] = []
-        for idx, _cf in enumerate(active_conflicts_rows, start=1):
-            c_claim = next(
-                (c for c in remaining_active_claims if c.subtype == "Unclear • Conflict Flagged"),
-                None,
+    conflict_q_tuples: list[tuple[str, str, Any]] = []
+    for idx, _cf in enumerate(active_conflicts_rows, start=1):
+        c_claim = next(
+            (c for c in remaining_active_claims if c.subtype == "Unclear • Conflict Flagged"),
+            None,
+        )
+        conflict_q_tuples.append(
+            (
+                f"conflict_{idx}",
+                c_claim.claim_text if c_claim else "Resolve active scope conflict.",
+                c_claim.dimension if c_claim else "features_actions",
             )
-            conflict_q_tuples.append(
-                (
-                    f"conflict_{idx}",
-                    c_claim.claim_text if c_claim else "Resolve active scope conflict.",
-                    c_claim.dimension if c_claim else "features_actions",
+        )
+
+    vr_list = [
+        VerificationResult(
+            claim_text=c.claim_text,
+            dimension=c.dimension,
+            classification=c.classification,
+            subtype=c.subtype,
+            status="verified",
+            reason=c.reason or "",
+            evidence=None,
+        )
+        for c in remaining_active_claims
+    ]
+    if budget.remaining > 0:
+        try:
+            div_result = await generate_divergence(
+                verified_claims=vr_list,
+                llm_client=llm_client,
+                budget=budget,
+                nli=nli_model,
+            )
+        except LLMClientError:
+            if llm_client._settings.llm_mode != "replay":  # noqa: SLF001
+                raise
+            div_result = await generate_divergence(
+                verified_claims=[],
+                llm_client=llm_client,
+                budget=budget,
+            )
+        if div_result.decisions and not div_result.is_verified_live:
+            run_row.errors = [
+                *list(run_row.errors or []),
+                {"template_fallback": "divergence"},
+            ]
+        elif div_result.decisions and any(
+            d.ratings_source == "fallback" for d in div_result.decisions
+        ):
+            run_row.errors = [
+                *list(run_row.errors or []),
+                {"template_fallback": "question_priority"},
+            ]
+        await session.execute(delete(Hypothesis).where(Hypothesis.project_id == project.id))
+        for dec in div_result.decisions:
+            for sc in dec.scenarios:
+                session.add(
+                    Hypothesis(
+                        project_id=project.id,
+                        analysis_run_id=run_row.id,
+                        decision_key=dec.decision_key,
+                        scenario=sc.model_dump(mode="json"),
+                    )
                 )
-            )
-        vr_list = [
-            VerificationResult(
-                claim_text=c.claim_text,
-                dimension=c.dimension,
-                classification=c.classification,
-                subtype=c.subtype,
-                status="verified",
-                reason=c.reason or "",
-                evidence=None,
-            )
-            for c in remaining_active_claims
-        ]
-        div_stub = await generate_divergence(
+    else:
+        div_result = await generate_divergence(
             verified_claims=[],
             llm_client=llm_client,
             budget=budget,
         )
-        q_cands = build_question_candidates(
-            verified_claims=vr_list,
-            divergence=div_stub,
-            active_conflicts=conflict_q_tuples,
+
+    q_cands = build_question_candidates(
+        verified_claims=vr_list,
+        divergence=div_result,
+        active_conflicts=conflict_q_tuples,
+    )
+    if q_cands:
+        client_ctx = "\n".join(
+            f"- [{c.subtype or c.classification}] ({c.dimension}) {c.claim_text}"
+            for c in remaining_active_claims[:20]
         )
-        ranked = await rank_and_word_questions(candidates=q_cands)
+        ranked = await rank_and_word_questions(
+            candidates=q_cands,
+            llm_client=llm_client,
+            budget=budget,
+            client_context=client_ctx,
+        )
+        if ranked.questions and not ranked.is_verified_live:
+            run_row.errors = [
+                *list(run_row.errors or []),
+                {"template_fallback": "question_wording"},
+            ]
         await session.execute(
             delete(Question).where(Question.project_id == project.id, Question.status == "open")
         )
@@ -1395,20 +1485,11 @@ async def reply_to_project(
                 )
             )
     else:
-        # Re-number remaining open questions 1..N
-        remaining_open_qs = list(
-            (
-                await session.execute(
-                    select(Question)
-                    .where(Question.project_id == project.id, Question.status == "open")
-                    .order_by(Question.rank.asc())
-                )
-            )
-            .scalars()
-            .all()
+        await session.execute(
+            delete(Question).where(Question.project_id == project.id, Question.status == "open")
         )
-        for new_rank, q_row in enumerate(remaining_open_qs[:5], start=1):
-            q_row.rank = new_rank
+    run_row.llm_calls = budget.calls_used
+    run_row.tokens = budget.total_tokens
 
     session.add(
         AuditLog(
