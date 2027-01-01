@@ -56,18 +56,30 @@ from app.db.models import (
     Version,
 )
 from app.db.session import get_db_session
-from app.llm.client import CallBudget, LLMClient, LLMClientError, ReplayStore
+from app.llm.client import (
+    CallBudget,
+    LLMBudgetExhaustedError,
+    LLMClient,
+    LLMClientError,
+    ReplayStore,
+)
 from app.pipeline.divergence import (
+    DecisionDivergence,
+    DivergenceResult,
     assert_no_hypotheses_in_brief_or_snapshot,
     generate_divergence,
 )
 from app.pipeline.extractor import extract_candidates
 from app.pipeline.multiturn import (
     compute_version_diff,
+    detect_conflicts_with_gemini,
     extract_explicit_dates,
     find_contradictions,
+    find_unmapped_sentences,
     generate_eight_area_impact_preview,
     is_explicit_resolution_message,
+    is_keep_original_reply,
+    merge_contradictions,
 )
 from app.pipeline.nli import get_nli_model
 from app.pipeline.normalizer import (
@@ -75,9 +87,18 @@ from app.pipeline.normalizer import (
     normalize_message,
     segment_sentences,
 )
-from app.pipeline.orchestrator import build_question_candidates, run_analysis_pipeline
+from app.pipeline.orchestrator import (
+    _build_client_context,
+    build_question_candidates,
+)
 from app.pipeline.ranker import rank_and_word_questions, resolve_question_answer
-from app.pipeline.verifier import ClaimInput, VerificationResult, verify_claim, verify_claims
+from app.pipeline.verifier import (
+    ClaimInput,
+    VerificationResult,
+    _is_negated,
+    verify_claim,
+    verify_claims,
+)
 from app.schemas.domain import (
     AnalysisRunRead,
     AuditLogRead,
@@ -378,6 +399,300 @@ async def create_project(
     )
 
 
+async def _run_resumable_initial_analysis(
+    *,
+    session: AsyncSession,
+    project: Project,
+    existing_messages: list[Message],
+    llm_client: LLMClient,
+    idem_key: str | None,
+    resume_run: AnalysisRun | None = None,
+) -> ProjectWorkspaceResponse:
+    """Execute or resume initial analysis stage-by-stage, committing after every step."""
+    import time
+
+    t0 = time.monotonic()
+    normalized_thread = [_message_orm_to_normalized(m) for m in existing_messages]
+    msg_id_by_label = {f"M{m.turn_number}": m.id for m in existing_messages}
+    nli_model = get_nli_model()
+    budget = CallBudget()
+
+    completed_stages: list[str] = []
+    template_fallbacks: list[str] = []
+    if resume_run is not None:
+        run_row = resume_run
+        for err_entry in run_row.errors or []:
+            if isinstance(err_entry, dict):
+                if isinstance(err_entry.get("completed_stages"), list):
+                    completed_stages = [str(s) for s in err_entry["completed_stages"]]
+                if isinstance(err_entry.get("template_fallback"), str):
+                    template_fallbacks.append(err_entry["template_fallback"])
+        run_row.status = "running"
+        run_row.errors = []
+    else:
+        run_row = AnalysisRun(
+            project_id=project.id,
+            status="running",
+            llm_calls=0,
+            latency=0.0,
+            tokens=0,
+            mode=llm_client._settings.llm_mode,  # noqa: SLF001
+            errors=[],
+        )
+        session.add(run_row)
+    await session.commit()
+
+    current_stage = "extraction"
+    try:
+        # Stage 1: Extraction + Verification + Unmapped Sentence Flagging
+        if "extraction" not in completed_stages:
+            current_stage = "extraction"
+            extraction = await extract_candidates(
+                messages=normalized_thread,
+                llm_client=llm_client,
+                budget=budget,
+            )
+            verification = verify_claims(
+                [item.candidate for item in extraction.items],
+                normalized_thread,
+                nli=nli_model,
+            )
+            unmapped = find_unmapped_sentences(normalized_thread, verification.verified_claims)
+            all_verified = [*verification.verified_claims, *unmapped]
+
+            await session.execute(delete(Claim).where(Claim.project_id == project.id))
+            await session.execute(delete(Hypothesis).where(Hypothesis.project_id == project.id))
+            await session.execute(delete(Question).where(Question.project_id == project.id))
+
+            for res in all_verified:
+                claim_row = Claim(
+                    project_id=project.id,
+                    analysis_run_id=run_row.id,
+                    claim_text=res.claim_text,
+                    classification=res.classification or "Unclear",
+                    subtype=res.subtype,
+                    dimension=res.dimension,
+                    status=res.status,
+                    nli_score=res.nli_score,
+                    nli_label=res.nli_label,
+                    reason=res.reason,
+                    version=1,
+                )
+                session.add(claim_row)
+                await session.flush()
+                if res.evidence is not None and res.evidence.message_id in msg_id_by_label:
+                    session.add(
+                        Evidence(
+                            claim_id=claim_row.id,
+                            message_id=msg_id_by_label[res.evidence.message_id],
+                            start=res.evidence.start,
+                            end=res.evidence.end,
+                            full_clause=res.evidence.full_clause,
+                        )
+                    )
+            for blocked in verification.blocked_suggestions:
+                session.add(
+                    BlockedSuggestion(
+                        project_id=project.id,
+                        analysis_run_id=run_row.id,
+                        claim_text=blocked.claim_text,
+                        dimension=blocked.dimension,
+                        reason=blocked.reason,
+                        source_quote=blocked.evidence.full_clause if blocked.evidence else None,
+                    )
+                )
+            run_row.mode = extraction.mode
+            run_row.llm_calls = (run_row.llm_calls or 0) + budget.calls_used
+            run_row.tokens = (run_row.tokens or 0) + budget.total_tokens
+            completed_stages.append("extraction")
+            run_row.errors = [{"completed_stages": list(completed_stages)}]
+            await session.commit()
+
+        # Reload verified claims from DB (supports resuming from divergence/wording)
+        db_claims = list(
+            (
+                await session.execute(
+                    select(Claim)
+                    .options(selectinload(Claim.evidences))
+                    .where(Claim.project_id == project.id, Claim.status == "verified")
+                )
+            )
+            .scalars()
+            .all()
+        )
+        vr_claims = [
+            VerificationResult(
+                claim_text=c.claim_text,
+                dimension=c.dimension,
+                classification=c.classification,
+                subtype=c.subtype,
+                status="verified",
+                reason=c.reason or "",
+                evidence=None,
+            )
+            for c in db_claims
+        ]
+
+        # Stage 2: Divergence
+        divergence_res: DivergenceResult
+        if "divergence" not in completed_stages:
+            current_stage = "divergence"
+            prev_calls = budget.calls_used
+            prev_tokens = budget.total_tokens
+            divergence_res = await generate_divergence(
+                verified_claims=vr_claims,
+                llm_client=llm_client,
+                budget=budget,
+                nli=nli_model,
+            )
+            if divergence_res.decisions and not divergence_res.is_verified_live:
+                template_fallbacks.append("divergence")
+            elif divergence_res.decisions and any(
+                d.ratings_source == "fallback" for d in divergence_res.decisions
+            ):
+                template_fallbacks.append("question_priority")
+
+            await session.execute(delete(Hypothesis).where(Hypothesis.project_id == project.id))
+            for dec in divergence_res.decisions:
+                for scenario in dec.scenarios:
+                    session.add(
+                        Hypothesis(
+                            project_id=project.id,
+                            analysis_run_id=run_row.id,
+                            decision_key=dec.decision_key,
+                            scenario=scenario.model_dump(),
+                        )
+                    )
+            run_row.llm_calls = (run_row.llm_calls or 0) + (budget.calls_used - prev_calls)
+            run_row.tokens = (run_row.tokens or 0) + (budget.total_tokens - prev_tokens)
+            completed_stages.append("divergence")
+            run_row.errors = [
+                {"completed_stages": list(completed_stages)},
+                *[{"template_fallback": s} for s in template_fallbacks],
+            ]
+            await session.commit()
+        else:
+            # Reconstruct divergence from DB hypotheses for question_wording resume
+            from app.pipeline.divergence import ScenarioInterpretation
+
+            db_hyps = list(
+                (
+                    await session.execute(
+                        select(Hypothesis).where(Hypothesis.project_id == project.id)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            by_key: dict[str, list[ScenarioInterpretation]] = {}
+            for h in db_hyps:
+                sc = ScenarioInterpretation.model_validate(h.scenario)
+                by_key.setdefault(h.decision_key, []).append(sc)
+            reconstructed = tuple(
+                DecisionDivergence(
+                    decision_key=dk,
+                    dimension="goals_product",
+                    scenarios=tuple(scs),
+                    pairwise_differences=(),
+                )
+                for dk, scs in by_key.items()
+            )
+            divergence_res = DivergenceResult(
+                decisions=reconstructed,
+                rejected_scenarios=(),
+                mode=llm_client._settings.llm_mode,  # noqa: SLF001
+                is_verified_live=False,
+                model="resumed",
+                calls_used=0,
+                tokens=0,
+                latency_ms=0.0,
+            )
+
+        # Stage 3: Question Ranking & Wording
+        if "question_wording" not in completed_stages:
+            current_stage = "question_wording"
+            prev_calls = budget.calls_used
+            prev_tokens = budget.total_tokens
+            q_cands = build_question_candidates(
+                verified_claims=vr_claims,
+                divergence=divergence_res,
+            )
+            ranking = await rank_and_word_questions(
+                candidates=q_cands,
+                llm_client=llm_client,
+                budget=budget,
+                client_context=_build_client_context(vr_claims),
+                divergence_is_live=divergence_res.is_verified_live,
+            )
+            if ranking.questions and not ranking.is_verified_live:
+                template_fallbacks.append("question_wording")
+
+            await session.execute(delete(Question).where(Question.project_id == project.id))
+            for q in ranking.questions[:5]:
+                session.add(
+                    Question(
+                        project_id=project.id,
+                        analysis_run_id=run_row.id,
+                        rank=q.rank,
+                        text=q.text,
+                        options=list(q.options),
+                        ratings={**q.ratings, "dimension": q.dimension, "input_type": q.input_type},
+                        score=q.score,
+                        pairs=list(q.pairs),
+                        status=q.status,
+                    )
+                )
+            run_row.llm_calls = (run_row.llm_calls or 0) + (budget.calls_used - prev_calls)
+            run_row.tokens = (run_row.tokens or 0) + (budget.total_tokens - prev_tokens)
+            completed_stages.append("question_wording")
+
+        run_row.status = "completed"
+        run_row.latency = round((run_row.latency or 0.0) + (time.monotonic() - t0), 4)
+        run_row.errors = [{"template_fallback": s} for s in dict.fromkeys(template_fallbacks)]
+        session.add(
+            AuditLog(
+                project_id=project.id,
+                actor="system",
+                action="analyze_idempotency" if idem_key else "analysis_completed",
+                entity_type="analysis_run",
+                entity_id=run_row.id,
+                details={
+                    "idempotency_key": idem_key,
+                    "mode": run_row.mode,
+                    "llm_calls": run_row.llm_calls,
+                    "verified_count": len(vr_claims),
+                },
+            )
+        )
+        await session.commit()
+        return await build_workspace_response(session, project)
+
+    except (LLMClientError, LLMBudgetExhaustedError, TimeoutError) as exc:
+        run_row.status = "partial" if completed_stages else "failed"
+        run_row.latency = round((run_row.latency or 0.0) + (time.monotonic() - t0), 4)
+        run_row.errors = [
+            {
+                "completed_stages": completed_stages,
+                "failed_stage": current_stage,
+                "error": str(exc),
+            },
+            *[{"template_fallback": s} for s in dict.fromkeys(template_fallbacks)],
+        ]
+        await session.commit()
+        status_code = 429 if "rate limit" in str(exc).lower() or "429" in str(exc) else 503
+        raise APIError(
+            status_code=status_code,
+            code="analysis_step_failed",
+            message=str(exc),
+            details={
+                "project_id": str(project.id),
+                "failed_stage": current_stage,
+                "completed_stages": completed_stages,
+                "run_status": run_row.status,
+            },
+        ) from exc
+
+
 @router.post("/{project_id}/analyze", response_model=ProjectWorkspaceResponse)
 async def analyze_project(
     body: AnalyzeRequest,
@@ -399,7 +714,7 @@ async def analyze_project(
         if existing is not None:
             return await build_workspace_response(session, project)
 
-    # Load existing immutable messages
+    # Load existing immutable messages & latest run
     existing_messages = list(
         (
             await session.execute(
@@ -411,28 +726,47 @@ async def analyze_project(
         .scalars()
         .all()
     )
+    latest_run = (
+        await session.execute(
+            select(AnalysisRun)
+            .where(AnalysisRun.project_id == project.id)
+            .order_by(AnalysisRun.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
 
+    resume_run: AnalysisRun | None = None
     if body.raw_text is not None:
         if existing_messages:
-            raise APIError(
-                status_code=409,
-                code="project_already_has_message",
-                message=(
-                    "This project already has an initial message. "
-                    "Create a new project or use /reply for follow-up turns."
-                ),
+            if (
+                latest_run is not None
+                and latest_run.status in ("partial", "failed")
+                and body.raw_text.strip() == existing_messages[0].raw_text.strip()
+            ):
+                resume_run = latest_run
+            else:
+                raise APIError(
+                    status_code=409,
+                    code="project_already_has_message",
+                    message=(
+                        "This project already has an initial message. "
+                        "Create a new project or use /reply for follow-up turns."
+                    ),
+                )
+        else:
+            norm = normalize_message(body.raw_text, turn_number=1, sender=body.sender)
+            msg_row = Message(
+                project_id=project.id,
+                turn_number=norm.turn_number,
+                sender=norm.sender,
+                raw_text=norm.text,
+                char_length=norm.char_length,
             )
-        norm = normalize_message(body.raw_text, turn_number=1, sender=body.sender)
-        msg_row = Message(
-            project_id=project.id,
-            turn_number=norm.turn_number,
-            sender=norm.sender,
-            raw_text=norm.text,
-            char_length=norm.char_length,
-        )
-        session.add(msg_row)
-        await session.flush()
-        existing_messages.append(msg_row)
+            session.add(msg_row)
+            await session.commit()
+            existing_messages.append(msg_row)
+    elif latest_run is not None and latest_run.status in ("partial", "failed"):
+        resume_run = latest_run
 
     if not existing_messages:
         raise APIError(
@@ -441,114 +775,63 @@ async def analyze_project(
             message="Provide raw_text or add at least one message before analyzing.",
         )
 
-    normalized_thread = [_message_orm_to_normalized(m) for m in existing_messages]
-    msg_id_by_label = {f"M{m.turn_number}": m.id for m in existing_messages}
-
-    pipeline_out = await run_analysis_pipeline(
-        messages=normalized_thread,
+    return await _run_resumable_initial_analysis(
+        session=session,
+        project=project,
+        existing_messages=existing_messages,
         llm_client=llm_client,
+        idem_key=idem_key,
+        resume_run=resume_run,
     )
 
-    run_row = AnalysisRun(
-        project_id=project.id,
-        status="completed",
-        llm_calls=pipeline_out.llm_calls,
-        latency=pipeline_out.latency_seconds,
-        tokens=pipeline_out.tokens,
-        mode=pipeline_out.mode,
-        errors=[{"template_fallback": stage} for stage in pipeline_out.template_fallbacks],
+
+@router.post("/{project_id}/retry", response_model=ProjectWorkspaceResponse)
+async def retry_project_analysis(
+    project_id: Annotated[uuid.UUID, ApiPath(...)],
+    raw_token: Annotated[str, Depends(extract_bearer_or_header_token)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    llm_client: Annotated[LLMClient, Depends(get_llm_client)],
+) -> ProjectWorkspaceResponse:
+    """Resume a partial or failed analysis run from its failed step."""
+    project = await load_authorized_project(
+        session=session, project_id=project_id, raw_token=raw_token
     )
-    session.add(run_row)
-    await session.flush()
-
-    # Clear previous unapproved working claims/hypotheses/questions for clean re-analysis
-    await session.execute(delete(Claim).where(Claim.project_id == project.id))
-    await session.execute(delete(Hypothesis).where(Hypothesis.project_id == project.id))
-    await session.execute(delete(Question).where(Question.project_id == project.id))
-
-    for res in pipeline_out.verified_claims:
-        claim_row = Claim(
-            project_id=project.id,
-            analysis_run_id=run_row.id,
-            claim_text=res.claim_text,
-            classification=res.classification or "Unclear",
-            subtype=res.subtype,
-            dimension=res.dimension,
-            status=res.status,
-            nli_score=res.nli_score,
-            nli_label=res.nli_label,
-            reason=res.reason,
-            version=1,
-        )
-        session.add(claim_row)
-        await session.flush()
-        if res.evidence is not None and res.evidence.message_id in msg_id_by_label:
-            session.add(
-                Evidence(
-                    claim_id=claim_row.id,
-                    message_id=msg_id_by_label[res.evidence.message_id],
-                    start=res.evidence.start,
-                    end=res.evidence.end,
-                    full_clause=res.evidence.full_clause,
-                )
-            )
-
-    for blocked in pipeline_out.blocked_suggestions:
-        session.add(
-            BlockedSuggestion(
-                project_id=project.id,
-                analysis_run_id=run_row.id,
-                claim_text=blocked.claim_text,
-                dimension=blocked.dimension,
-                reason=blocked.reason,
-                source_quote=blocked.evidence.full_clause if blocked.evidence else None,
+    existing_messages = list(
+        (
+            await session.execute(
+                select(Message)
+                .where(Message.project_id == project.id)
+                .order_by(Message.turn_number.asc())
             )
         )
-
-    for dec in pipeline_out.divergence.decisions:
-        for scenario in dec.scenarios:
-            session.add(
-                Hypothesis(
-                    project_id=project.id,
-                    analysis_run_id=run_row.id,
-                    decision_key=dec.decision_key,
-                    scenario=scenario.model_dump(),
-                )
-            )
-
-    for q in pipeline_out.ranking.questions[:5]:
-        session.add(
-            Question(
-                project_id=project.id,
-                analysis_run_id=run_row.id,
-                rank=q.rank,
-                text=q.text,
-                options=list(q.options),
-                ratings={**q.ratings, "dimension": q.dimension},
-                score=q.score,
-                pairs=list(q.pairs),
-                status=q.status,
-            )
-        )
-
-    session.add(
-        AuditLog(
-            project_id=project.id,
-            actor="system",
-            action="analyze_idempotency" if idem_key else "analysis_completed",
-            entity_type="analysis_run",
-            entity_id=run_row.id,
-            details={
-                "idempotency_key": idem_key,
-                "mode": pipeline_out.mode,
-                "llm_calls": pipeline_out.llm_calls,
-                "verified_count": len(pipeline_out.verified_claims),
-                "blocked_count": len(pipeline_out.blocked_suggestions),
-            },
-        )
+        .scalars()
+        .all()
     )
-    await session.commit()
-    return await build_workspace_response(session, project)
+    if not existing_messages:
+        raise APIError(
+            status_code=422,
+            code="no_messages",
+            message="No saved message found to retry.",
+        )
+    latest_run = (
+        await session.execute(
+            select(AnalysisRun)
+            .where(AnalysisRun.project_id == project.id)
+            .order_by(AnalysisRun.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if latest_run is not None and latest_run.status == "completed":
+        return await build_workspace_response(session, project)
+
+    return await _run_resumable_initial_analysis(
+        session=session,
+        project=project,
+        existing_messages=existing_messages,
+        llm_client=llm_client,
+        idem_key=None,
+        resume_run=latest_run,
+    )
 
 
 @router.get("/{project_id}", response_model=ProjectWorkspaceResponse)
@@ -734,6 +1017,34 @@ async def approve_baseline(
             if existing_ver is not None:
                 return VersionRead.model_validate(existing_ver)
 
+    if not body.reviewed_flagged_items or not body.confirmed_latest_reply:
+        raise APIError(
+            status_code=400,
+            code="confirmation_required",
+            message=(
+                "Confirm you have reviewed all flagged items and read the latest client reply "
+                "before approving."
+            ),
+        )
+
+    latest_run_check = (
+        await session.execute(
+            select(AnalysisRun)
+            .where(AnalysisRun.project_id == project.id)
+            .order_by(AnalysisRun.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if latest_run_check is not None and latest_run_check.status != "completed":
+        raise APIError(
+            status_code=409,
+            code="incomplete_analysis",
+            message=(
+                "Cannot approve baseline while analysis has incomplete or failed steps. "
+                "Retry the failed step first."
+            ),
+        )
+
     open_conflicts = list(
         (
             await session.execute(
@@ -842,6 +1153,54 @@ async def approve_baseline(
                     f"Cannot approve baseline while {len(open_conflicts)} active conflict(s) exist."
                 ),
                 details={"active_conflicts": len(open_conflicts)},
+            )
+
+    uncertain_logs = list(
+        (
+            await session.execute(
+                select(AuditLog)
+                .where(
+                    AuditLog.project_id == project.id,
+                    AuditLog.action.in_(
+                        ["conflict_check_uncertain", "conflict_check_uncertain_reviewed"]
+                    ),
+                )
+                .order_by(AuditLog.created_at.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    pending_uncertain_reasons: list[str] = []
+    for u_log in uncertain_logs:
+        if u_log.action == "conflict_check_uncertain":
+            pending_uncertain_reasons.extend(
+                str(r) for r in (u_log.details or {}).get("reasons", [])
+            )
+        else:
+            pending_uncertain_reasons.clear()
+    if pending_uncertain_reasons:
+        if body.reviewed_uncertain_reply:
+            session.add(
+                AuditLog(
+                    project_id=project.id,
+                    actor=body.approved_by.strip(),
+                    action="conflict_check_uncertain_reviewed",
+                    entity_type="project",
+                    entity_id=project.id,
+                    details={"acknowledged_reasons": pending_uncertain_reasons},
+                )
+            )
+            await session.flush()
+        else:
+            raise APIError(
+                status_code=409,
+                code="conflict_check_uncertain",
+                message=(
+                    "Approval blocked: a conflict check failed, was skipped, or was uncertain. "
+                    "Please review the client reply before approving."
+                ),
+                details={"reasons": pending_uncertain_reasons},
             )
 
     claims = list(
@@ -999,7 +1358,18 @@ async def reply_to_project(
         char_length=new_norm.char_length,
     )
     session.add(new_msg_row)
-    await session.flush()
+    run_row = AnalysisRun(
+        project_id=project.id,
+        status="running",
+        llm_calls=0,
+        latency=0.0,
+        tokens=0,
+        mode=llm_client._settings.llm_mode,  # noqa: SLF001
+        errors=[],
+    )
+    session.add(run_row)
+    # Commit client reply message FIRST so nothing is ever lost even if LLM fails
+    await session.commit()
 
     # 1. Apply explicit answers mapped to open questions ("Not sure" leaves open)
     if body.question_answers:
@@ -1022,28 +1392,33 @@ async def reply_to_project(
     # 2. Extract and run Verification Gate on the new message
     budget = CallBudget()
     nli_model = get_nli_model()
-    extraction = await extract_candidates(
-        messages=[new_norm],
-        llm_client=llm_client,
-        budget=budget,
-    )
+    try:
+        extraction = await extract_candidates(
+            messages=[new_norm],
+            llm_client=llm_client,
+            budget=budget,
+        )
+    except (LLMClientError, LLMBudgetExhaustedError, TimeoutError) as exc:
+        run_row.status = "failed"
+        run_row.errors = [{"failed_stage": "extraction", "error": str(exc)}]
+        await session.commit()
+        status_code = 429 if "rate limit" in str(exc).lower() or "429" in str(exc) else 503
+        raise APIError(
+            status_code=status_code,
+            code="reply_step_failed",
+            message=str(exc),
+            details={"project_id": str(project.id), "failed_stage": "extraction"},
+        ) from exc
+
     verification = verify_claims(
         [item.candidate for item in extraction.items],
         [new_norm],
         nli=nli_model,
     )
-
-    run_row = AnalysisRun(
-        project_id=project.id,
-        status="completed",
-        llm_calls=budget.calls_used,
-        latency=extraction.latency_ms / 1000.0,
-        tokens=budget.total_tokens,
-        mode=extraction.mode,
-        errors=[],
-    )
-    session.add(run_row)
-    await session.flush()
+    run_row.mode = extraction.mode
+    run_row.llm_calls = budget.calls_used
+    run_row.latency = extraction.latency_ms / 1000.0
+    run_row.tokens = budget.total_tokens
 
     for blocked in verification.blocked_suggestions:
         session.add(
@@ -1118,11 +1493,66 @@ async def reply_to_project(
     new_verified_only = [
         r for r in verification.verified_claims if r.status == "verified" and r.evidence is not None
     ]
-    contradictions = find_contradictions(
+    local_contradictions = find_contradictions(
         existing_claims=comparison_pool,
         new_results=new_verified_only,
         nli=nli_model,
     )
+    gemini_contradictions: list[Any] = []
+    conflict_uncertain_reasons: list[str] = []
+    keep_original_for_pool = is_keep_original_reply(
+        new_norm.text, has_open_conflicts=bool(comparison_pool)
+    )
+    if comparison_pool and not keep_original_for_pool:
+        if not nli_model.is_available:
+            conflict_uncertain_reasons.append(
+                "Local NLI conflict check was skipped because the NLI model is unavailable."
+            )
+        if llm_client._settings.llm_mode == "live":  # noqa: SLF001
+            if budget.remaining <= 0:
+                conflict_uncertain_reasons.append(
+                    "Gemini conflict check was skipped because the LLM call budget was exhausted."
+                )
+            else:
+                gemini_status: dict[str, Any] = {}
+                try:
+                    gemini_contradictions = await detect_conflicts_with_gemini(
+                        existing_claims=comparison_pool,
+                        new_message=new_norm,
+                        new_results=new_verified_only,
+                        llm_client=llm_client,
+                        budget=budget,
+                        status_out=gemini_status,
+                    )
+                    if gemini_status.get("uncertain"):
+                        conflict_uncertain_reasons.append(
+                            str(
+                                gemini_status.get("uncertain_reason")
+                                or "Gemini conflict check reported uncertainty."
+                            )
+                        )
+                except (LLMClientError, LLMBudgetExhaustedError, TimeoutError) as exc:
+                    gemini_contradictions = []
+                    conflict_uncertain_reasons.append(
+                        f"Gemini conflict check failed: {exc}"
+                    )
+    contradictions = merge_contradictions(local_contradictions, gemini_contradictions)
+    if conflict_uncertain_reasons and not contradictions:
+        session.add(
+            AuditLog(
+                project_id=project.id,
+                actor="system",
+                action="conflict_check_uncertain",
+                entity_type="message",
+                entity_id=new_msg_row.id,
+                details={"reasons": conflict_uncertain_reasons},
+            )
+        )
+
+    # Flag any non-trivial client sentence in this reply that produced no verified claim
+    if not is_keep_original_reply(new_norm.text, has_open_conflicts=True):
+        unmapped_reply = find_unmapped_sentences([new_norm], new_verified_only)
+        new_verified_only = [*new_verified_only, *unmapped_reply]
     flagged_dates = extract_explicit_dates([new_norm])
     for d_flag in flagged_dates:
         session.add(
@@ -1145,6 +1575,10 @@ async def reply_to_project(
         .scalars()
         .all()
     )
+    keep_original = is_keep_original_reply(
+        new_norm.text,
+        has_open_conflicts=bool(open_conflicts),
+    )
     explicit_resolution = is_explicit_resolution_message(
         new_norm.text,
         has_open_conflicts=bool(open_conflicts),
@@ -1152,8 +1586,51 @@ async def reply_to_project(
 
     conflicting_claim_keys: set[tuple[str, int, int]] = set()
     conflicted_dims: set[str] = set()
+    answered_conflict_ids: set[uuid.UUID] = set()
 
-    if explicit_resolution and (contradictions or open_conflicts):
+    if keep_original and open_conflicts:
+        for cf in open_conflicts:
+            cf.status = "resolved"
+            orig_claim = (
+                await session.execute(
+                    select(Claim)
+                    .join(Evidence, Evidence.claim_id == Claim.id)
+                    .where(Evidence.id == cf.evidence_a_id, Claim.project_id == project.id)
+                )
+            ).scalar_one_or_none()
+            if orig_claim is not None:
+                orig_claim.classification = "Confirmed"
+                orig_claim.subtype = (
+                    "Confirmed • Exclusion" if _is_negated(orig_claim.claim_text) else None
+                )
+                orig_claim.reason = "Restored after client confirmed original rule."
+            conf_claim = (
+                await session.execute(
+                    select(Claim)
+                    .join(Evidence, Evidence.claim_id == Claim.id)
+                    .where(Evidence.id == cf.evidence_b_id, Claim.project_id == project.id)
+                )
+            ).scalar_one_or_none()
+            if conf_claim is not None and conf_claim.subtype == "Unclear • Conflict Flagged":
+                conf_claim.status = "retired"
+        for pc in prior_claims:
+            if (
+                pc.subtype == "Unclear • Conflict Flagged"
+                and pc.claim_text.startswith("Conflict:")
+            ):
+                pc.status = "retired"
+        session.add(
+            AuditLog(
+                project_id=project.id,
+                actor="system",
+                action="conflict_resolved_keep_original",
+                entity_type="message",
+                entity_id=new_msg_row.id,
+                details={"resolved_count": len(open_conflicts)},
+            )
+        )
+    elif explicit_resolution and (contradictions or open_conflicts):
+        answered_conflict_ids.update(cf.id for cf in open_conflicts)
         # SPEC 8: Create ProposedChange with 8-area preview; retire old rule ONLY on approval
         if contradictions:
             target_old_id = contradictions[0].old_claim_id
@@ -1374,8 +1851,48 @@ async def reply_to_project(
         .scalars()
         .all()
     )
+    # Exclude conflicts already answered by a pending ProposedChange ("Awaiting your approval")
+    pending_prop_logs = list(
+        (
+            await session.execute(
+                select(AuditLog).where(
+                    AuditLog.project_id == project.id,
+                    AuditLog.action.in_(["proposed_change_created", "proposed_change_applied"]),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    applied_prop_ids = {
+        str(lg.details.get("old_claim_id", ""))
+        for lg in pending_prop_logs
+        if lg.action == "proposed_change_applied"
+    }
+    pending_prop_old_ids = {
+        str(lg.details.get("old_claim_id", ""))
+        for lg in pending_prop_logs
+        if lg.action == "proposed_change_created"
+        and str(lg.details.get("old_claim_id", "")) not in applied_prop_ids
+    }
+    unanswered_conflicts: list[Conflict] = []
+    for cf in active_conflicts_rows:
+        if cf.id in answered_conflict_ids:
+            continue
+        if pending_prop_old_ids:
+            ev_a_claim = (
+                await session.execute(
+                    select(Claim)
+                    .join(Evidence, Evidence.claim_id == Claim.id)
+                    .where(Evidence.id == cf.evidence_a_id, Claim.project_id == project.id)
+                )
+            ).scalar_one_or_none()
+            if ev_a_claim is not None and str(ev_a_claim.id) in pending_prop_old_ids:
+                continue
+        unanswered_conflicts.append(cf)
+
     conflict_q_tuples: list[tuple[str, str, Any]] = []
-    for idx, _cf in enumerate(active_conflicts_rows, start=1):
+    for idx, _cf in enumerate(unanswered_conflicts, start=1):
         c_claim = next(
             (c for c in remaining_active_claims if c.subtype == "Unclear • Conflict Flagged"),
             None,
@@ -1388,6 +1905,7 @@ async def reply_to_project(
             )
         )
 
+    all_conflicts_answered = len(active_conflicts_rows) > 0 and len(unanswered_conflicts) == 0
     vr_list = [
         VerificationResult(
             claim_text=c.claim_text,
@@ -1399,6 +1917,7 @@ async def reply_to_project(
             evidence=None,
         )
         for c in remaining_active_claims
+        if not (all_conflicts_answered and c.subtype == "Unclear • Conflict Flagged")
     ]
     if budget.remaining > 0:
         try:
@@ -1461,6 +1980,7 @@ async def reply_to_project(
             llm_client=llm_client,
             budget=budget,
             client_context=client_ctx,
+            divergence_is_live=div_result.is_verified_live,
         )
         if ranked.questions and not ranked.is_verified_live:
             run_row.errors = [
@@ -1478,7 +1998,7 @@ async def reply_to_project(
                     rank=rq.rank,
                     text=rq.text,
                     options=list(rq.options),
-                    ratings={**rq.ratings, "dimension": rq.dimension},
+                    ratings={**rq.ratings, "dimension": rq.dimension, "input_type": rq.input_type},
                     score=rq.score,
                     pairs=list(rq.pairs),
                     status="open",
@@ -1488,6 +2008,7 @@ async def reply_to_project(
         await session.execute(
             delete(Question).where(Question.project_id == project.id, Question.status == "open")
         )
+    run_row.status = "completed"
     run_row.llm_calls = budget.calls_used
     run_row.tokens = budget.total_tokens
 

@@ -233,6 +233,25 @@ export function DivergenceQuestionsPanel({
 
                     <p className="text-[15px] font-medium text-[var(--text-primary)]">{q.text}</p>
 
+                    {(q.ratings?.input_type === "date" || q.ratings?.dimension === "timeline") && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label
+                          htmlFor={`div-date-${q.id}`}
+                          className="text-xs font-medium text-[var(--text-muted)]"
+                        >
+                          Exact target date:
+                        </label>
+                        <input
+                          id={`div-date-${q.id}`}
+                          type="date"
+                          aria-label={`Exact date for Q#${q.rank}`}
+                          value={/^\d{4}-\d{2}-\d{2}$/.test(selectedOpt) ? selectedOpt : ""}
+                          onChange={(e) => onSelectAnswer(q.id, e.target.value)}
+                          className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/60 px-2.5 py-1 text-xs text-[var(--text-primary)]"
+                        />
+                      </div>
+                    )}
+
                     <div className="flex flex-wrap gap-2" role="group" aria-label={`Answers for Q#${q.rank}`}>
                       {q.options.map((opt) => {
                         const isPicked = selectedOpt === opt;

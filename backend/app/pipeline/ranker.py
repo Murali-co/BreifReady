@@ -67,6 +67,9 @@ class QuestionCandidate:
     impact: ImpactRating | None = None
     risk: RiskRating | None = None
     effort: EffortRating | None = None
+    input_type: Literal["choice", "date"] = "choice"
+    live_question_text: str | None = None
+    live_question_options: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -85,6 +88,7 @@ class RankedQuestion:
     has_active_conflict: bool
     status: Literal["open", "resolved"]
     wording_source: Literal["llm", "replay", "template"]
+    input_type: Literal["choice", "date"] = "choice"
 
 
 @dataclass(frozen=True)
@@ -198,19 +202,34 @@ def _score_candidate(candidate: QuestionCandidate) -> tuple[float, float, dict[s
     return disagreement, score, ratings
 
 
+_BUILD_OR_QUOTE_BLOCKER_DIMS: frozenset[Dimension] = frozenset(
+    {
+        "goals_product",
+        "users_roles",
+        "pages_screens",
+        "features_actions",
+        "content_data_ownership",
+        "integrations_payments",
+        "authentication_access",
+        "timeline",
+    }
+)
+
+
 def rank_and_select_questions(
     candidates: Sequence[QuestionCandidate],
 ) -> tuple[list[tuple[QuestionCandidate, float, dict[str, float]]], list[SuppressedQuestion]]:
-    """Score, order (conflicts rank 1, ties by taxonomy), suppress sub-questions, cap at 5."""
+    """Score, order (conflicts rank 1, build/quote blockers before sign-off), suppress, cap 5."""
     scored: list[tuple[QuestionCandidate, float, dict[str, float]]] = []
     for cand in candidates:
         _, score, ratings = _score_candidate(cand)
         scored.append((cand, score, ratings))
 
-    # Sort: active conflicts first -> descending score (rounded to 6dp for stable ties) -> taxonomy
+    # Sort: active conflicts -> build/quote blockers -> other dims (incl. sign-off) -> score
     scored.sort(
         key=lambda entry: (
             0 if entry[0].has_active_conflict else 1,
+            0 if entry[0].dimension in _BUILD_OR_QUOTE_BLOCKER_DIMS else 1,
             -round(entry[1], 6),
             TAXONOMY_ORDER[entry[0].dimension],
             entry[0].key,
@@ -261,8 +280,10 @@ def _build_wording_prompt() -> str:
         "(strictly under 12 words per option; do NOT add 'Other' or 'Not sure').\n"
         "Rules:\n"
         "1. Zero technical jargon (never say API, schema, CMS, RBAC, CRUD, SLA, tier, auth).\n"
-        "2. Never ask about something already confirmed or excluded in <CLIENT_CONTEXT>.\n"
-        "3. Never change keys, order, scores, or invent estimates or dates."
+        "2. Never use internal words like 'exclusion', 'scope', or 'the newly requested feature'; "
+        "always name the specific feature in plain client words.\n"
+        "3. Never ask about something already confirmed or excluded in <CLIENT_CONTEXT>.\n"
+        "4. Never change keys, order, scores, or invent estimates or dates."
     )
 
 
@@ -293,6 +314,7 @@ async def rank_and_word_questions(
     budget: CallBudget | None = None,
     replay_key: str | None = None,
     client_context: str | None = None,
+    divergence_is_live: bool = False,
 ) -> RankingResult:
     """Rank questions deterministically in code, then polish wording via 1 LLM call or templates."""
     selected, suppressed = rank_and_select_questions(candidates)
@@ -311,12 +333,28 @@ async def rank_and_word_questions(
     is_verified_live = False
     calls_used = 0
 
-    if llm_client is not None and budget is not None and budget.remaining > 0:
+    for cand, _score, _ratings in selected:
+        if cand.live_question_text:
+            worded_by_key[cand.key] = WordedQuestionItem(
+                key=cand.key,
+                text=cand.live_question_text,
+                bounded_options=list(cand.live_question_options or cand.template_options),
+            )
+
+    unworded = [(c, s, r) for c, s, r in selected if c.key not in worded_by_key]
+
+    if not unworded and len(worded_by_key) == len(selected):
+        wording_mode = "live" if divergence_is_live else (
+            llm_client._settings.llm_mode if llm_client is not None else "template"  # noqa: SLF001
+        )
+        wording_source = "llm" if divergence_is_live else "replay"
+        is_verified_live = divergence_is_live
+    elif unworded and llm_client is not None and budget is not None and budget.remaining > 0:
         try:
             llm_res = await llm_client.generate_structured(
                 stage="question_wording",
                 system_instruction=_build_wording_prompt(),
-                user_content=_format_selected_for_wording(selected, client_context=client_context),
+                user_content=_format_selected_for_wording(unworded, client_context=client_context),
                 response_schema=QuestionWordingOutput,
                 budget=budget,
                 replay_key=replay_key,
@@ -328,10 +366,10 @@ async def rank_and_word_questions(
             for item in llm_res.data.questions:
                 worded_by_key[item.key] = item
         except LLMClientError:
-            worded_by_key.clear()
-            wording_mode = "template"
-            wording_source = "template"
-            is_verified_live = False
+            if not worded_by_key:
+                wording_mode = "template"
+                wording_source = "template"
+                is_verified_live = False
 
     ranked_questions: list[RankedQuestion] = []
     for rank_idx, (cand, score, ratings) in enumerate(selected, start=1):
@@ -355,6 +393,7 @@ async def rank_and_word_questions(
                 has_active_conflict=cand.has_active_conflict,
                 status="open",
                 wording_source=item_source,
+                input_type=cand.input_type,
             )
         )
 

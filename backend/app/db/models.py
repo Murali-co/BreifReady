@@ -122,7 +122,7 @@ class AnalysisRun(Base):
     project: Mapped["Project"] = relationship(back_populates="analysis_runs")
 
     __table_args__ = (
-        CheckConstraint("llm_calls >= 0 AND llm_calls <= 4", name="llm_calls_budget"),
+        CheckConstraint("llm_calls >= 0 AND llm_calls <= 6", name="llm_calls_budget"),
         CheckConstraint("latency >= 0", name="latency_non_negative"),
         CheckConstraint("tokens >= 0", name="tokens_non_negative"),
         CheckConstraint("mode IN ('live', 'replay', 'off')", name="valid_mode"),

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -11,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from app.llm.client import CallBudget, LLMClient, LLMClientError
 from app.pipeline.nli import NLIModelProtocol
-from app.pipeline.normalizer import NormalizedMessage
+from app.pipeline.normalizer import NormalizedMessage, ResolvedEvidenceSpan
 from app.pipeline.verifier import (
     VerificationResult,
     _content_stems,
@@ -47,6 +48,12 @@ _RESOLUTION_CUE_RE = re.compile(
 _NATURAL_RESOLUTION_RE = re.compile(
     r"\b(?:yes|yeah|yep|go\s+ahead|confirmed?|let['’]?s\s+(?:add|keep|do|include|enable|allow)|"
     r"please\s+(?:add|keep|include|enable|allow)|add\s+\w+|keep\s+(?:it|the\s+exclusion))\b",
+    re.IGNORECASE,
+)
+
+_KEEP_ORIGINAL_RE = re.compile(
+    r"\b(?:keep\s+(?:it\s+)?as\s+before|keep\s+(?:the\s+)?original|stick\s+to\s+(?:the\s+)?original|"
+    r"no,\s*keep\s+it|don['’]?t\s+add\s+it|leave\s+it\s+as\s+before|keep\s+it\s+off)\b",
     re.IGNORECASE,
 )
 
@@ -154,11 +161,36 @@ def extract_explicit_dates(messages: Sequence[NormalizedMessage]) -> list[dict[s
     return flagged
 
 
+def is_keep_original_reply(raw_text: str, *, has_open_conflicts: bool = False) -> bool:
+    """Return True when a reply asks to keep the original rule and drop the conflict."""
+    if not has_open_conflicts:
+        return False
+    return bool(_KEEP_ORIGINAL_RE.search(raw_text))
+
+
 def is_explicit_resolution_message(raw_text: str, *, has_open_conflicts: bool = False) -> bool:
     """Return True when a message resolves an earlier rule (explicitly or naturally)."""
+    if is_keep_original_reply(raw_text, has_open_conflicts=has_open_conflicts):
+        return False
     if _RESOLUTION_CUE_RE.search(raw_text):
         return True
     return bool(has_open_conflicts and _NATURAL_RESOLUTION_RE.search(raw_text))
+
+
+def _fuzzy_shared_stems(old_ao: set[str], new_ao: set[str]) -> set[str]:
+    """Return shared stems allowing minor client typos (e.g. 'odering' <-> 'order')."""
+    shared = set(old_ao & new_ao)
+    for a in old_ao:
+        if len(a) < 4:
+            continue
+        for b in new_ao:
+            if len(b) < 4 or abs(len(a) - len(b)) > 2:
+                continue
+            if a == b:
+                continue
+            if difflib.SequenceMatcher(None, a, b).ratio() >= 0.78:
+                shared.add(f"{a}~{b}")
+    return shared
 
 
 def _score_contradiction(
@@ -181,7 +213,7 @@ def _score_contradiction(
 
     old_ao = _action_object_stems(f"{old_text} {old_clause}")
     new_ao = _action_object_stems(f"{new_res.claim_text} {new_clause}")
-    shared_ao = old_ao & new_ao
+    shared_ao = _fuzzy_shared_stems(old_ao, new_ao)
 
     # Require same action+object overlap; NLI alone must never flag unrelated actions.
     if not shared_ao:
@@ -239,7 +271,7 @@ def find_contradictions(
         existing_claims,
         key=lambda item: 0 if bool(item.get("is_exclusion", False)) else 1,
     )
-    detected: list[DetectedContradiction] = []
+    best_by_old_id: dict[str, tuple[float, DetectedContradiction]] = {}
     for new_res in new_results:
         if new_res.status != "verified" or new_res.evidence is None:
             continue
@@ -271,8 +303,11 @@ def find_contradictions(
             if best is None or match_score > best[0]:
                 best = (match_score, cand)
         if best is not None:
-            detected.append(best[1])
-    return detected
+            oid = best[1].old_claim_id
+            prev = best_by_old_id.get(oid)
+            if prev is None or best[0] > prev[0]:
+                best_by_old_id[oid] = best
+    return [entry[1] for entry in best_by_old_id.values()]
 
 
 def build_eight_area_impact_preview(
@@ -457,3 +492,194 @@ def compute_version_diff(
             removed.append(item1)
 
     return added, removed, changed
+
+
+class GeminiConflictItem(BaseModel):
+    """One suspected contradiction identified by the independent Gemini conflict check."""
+
+    old_claim_id: str = Field(min_length=1)
+    reason: str = Field(min_length=1)
+    reply_quote: str = Field(min_length=1)
+
+
+class GeminiConflictCheckOutput(BaseModel):
+    """Structured output for the independent Gemini conflict check."""
+
+    conflicts: list[GeminiConflictItem] = Field(default_factory=list)
+    uncertain: bool = Field(default=False)
+    uncertain_reason: str | None = Field(default=None)
+
+
+async def detect_conflicts_with_gemini(
+    *,
+    existing_claims: Sequence[dict[str, Any]],
+    new_message: NormalizedMessage,
+    new_results: Sequence[VerificationResult],
+    llm_client: LLMClient | None,
+    budget: CallBudget | None,
+    status_out: dict[str, Any] | None = None,
+) -> list[DetectedContradiction]:
+    """Independent Gemini conflict check comparing a new client reply against all earlier rules."""
+    if not existing_claims or llm_client is None or budget is None or budget.remaining <= 0:
+        return []
+    if llm_client._settings.llm_mode != "live":
+        return []
+
+    by_id = {str(c["claim_id"]): c for c in existing_claims if c.get("evidence_id")}
+    if not by_id:
+        return []
+
+    rules_lines = [
+        f"- id={cid} | exclusion={bool(c.get('is_exclusion'))} | "
+        f"dim={c.get('dimension')} | rule={c.get('claim_text')!r}"
+        for cid, c in by_id.items()
+    ]
+    system_instruction = (
+        "You are an independent contradiction detector for BriefReady.\n"
+        "Compare <NEW_CLIENT_REPLY> against every rule in <EXISTING_RULES>.\n"
+        "Rules:\n"
+        "1. Flag a conflict ONLY when the reply reverses, contradicts, or replaces an "
+        "earlier rule (e.g. 'No X' rules vs 'Do X', or conflicting dates/limits).\n"
+        "2. Do NOT flag unrelated features (e.g. 'book a table' vs 'order food') or mere "
+        "refinements/details (e.g. 'Use Stripe Checkout' for 'hosted checkout').\n"
+        "3. Return at most one conflict per old_claim_id using its exact id."
+    )
+    user_content = (
+        "<EXISTING_RULES>\n"
+        + "\n".join(rules_lines)
+        + "\n</EXISTING_RULES>\n<NEW_CLIENT_REPLY>\n"
+        + new_message.text
+        + "\n</NEW_CLIENT_REPLY>"
+    )
+    llm_res = await llm_client.generate_structured(
+        stage="conflict_check",
+        system_instruction=system_instruction,
+        user_content=user_content,
+        response_schema=GeminiConflictCheckOutput,
+        budget=budget,
+    )
+    if status_out is not None:
+        status_out["uncertain"] = bool(llm_res.data.uncertain)
+        status_out["uncertain_reason"] = llm_res.data.uncertain_reason
+
+    verified_new = [r for r in new_results if r.status == "verified" and r.evidence is not None]
+    detected: list[DetectedContradiction] = []
+    seen_old_ids: set[str] = set()
+    for item in llm_res.data.conflicts:
+        cid = item.old_claim_id.strip()
+        old = by_id.get(cid)
+        if old is None or cid in seen_old_ids:
+            continue
+        seen_old_ids.add(cid)
+
+        # Anchor to the best matching verified new claim, or the reply sentence span
+        matched_new = next(
+            (
+                r
+                for r in verified_new
+                if r.evidence is not None
+                and (
+                    item.reply_quote.lower() in r.evidence.full_clause.lower()
+                    or r.claim_text.lower() in item.reply_quote.lower()
+                )
+            ),
+            verified_new[0] if verified_new else None,
+        )
+        if matched_new is None:
+            sent = new_message.sentences[0] if new_message.sentences else None
+            start = sent.start if sent else 0
+            end = sent.end if sent else new_message.char_length
+            clause = sent.text if sent else new_message.text
+            sent_id = sent.global_id if sent else f"{new_message.message_id}.S1"
+            matched_new = VerificationResult(
+                claim_text=item.reply_quote.strip(),
+                dimension=old["dimension"],
+                classification="Confirmed",
+                subtype=None,
+                status="verified",
+                reason="Verified reply span for Gemini-detected conflict.",
+                evidence=ResolvedEvidenceSpan(
+                    message_id=new_message.message_id,
+                    sentence_id=sent_id,
+                    start=start,
+                    end=end,
+                    full_clause=clause,
+                ),
+            )
+        detected.append(
+            DetectedContradiction(
+                old_claim_id=cid,
+                old_claim_text=str(old["claim_text"]),
+                old_evidence_id=str(old["evidence_id"]),
+                old_quote=str(old["full_clause"]),
+                old_dimension=old["dimension"],
+                new_result=matched_new,
+                reason=f"Gemini conflict check: {item.reason.strip()}",
+            )
+        )
+    return detected
+
+
+def merge_contradictions(
+    local: Sequence[DetectedContradiction],
+    gemini: Sequence[DetectedContradiction],
+) -> list[DetectedContradiction]:
+    """Union local NLI+rule and Gemini contradictions, deduplicated by old_claim_id."""
+    merged: dict[str, DetectedContradiction] = {}
+    for item in local:
+        merged[item.old_claim_id] = item
+    for item in gemini:
+        if item.old_claim_id not in merged:
+            merged[item.old_claim_id] = item
+    return list(merged.values())
+
+
+_TRIVIAL_GREETING_RE = re.compile(
+    r"^\s*(?:hi|hello|hey|thanks|thank\s+you|ok|okay|sure|great|sounds\s+good)[!.,\s]*$",
+    re.IGNORECASE,
+)
+
+
+def find_unmapped_sentences(
+    messages: Sequence[NormalizedMessage],
+    verified_claims: Sequence[VerificationResult],
+) -> list[VerificationResult]:
+    """Flag any non-trivial client sentence that produced no verified claim."""
+    covered: set[tuple[str, int, int]] = set()
+    for claim in verified_claims:
+        if claim.status == "verified" and claim.evidence is not None:
+            covered.add((claim.evidence.message_id, claim.evidence.start, claim.evidence.end))
+
+    flagged: list[VerificationResult] = []
+    for msg in messages:
+        if msg.sender != "client":
+            continue
+        for sent in msg.sentences:
+            if _TRIVIAL_GREETING_RE.match(sent.text):
+                continue
+            has_overlap = any(
+                mid == msg.message_id and not (ev_end <= sent.start or ev_start >= sent.end)
+                for (mid, ev_start, ev_end) in covered
+            )
+            if not has_overlap:
+                flagged.append(
+                    VerificationResult(
+                        claim_text=f"Unmapped client statement (needs review): {sent.text}",
+                        dimension="goals_product",
+                        classification="Unclear",
+                        subtype=None,
+                        status="verified",
+                        reason=(
+                            "Client sentence produced no verified claim; flagged for manual review "
+                            "so nothing is silently dropped."
+                        ),
+                        evidence=ResolvedEvidenceSpan(
+                            message_id=msg.message_id,
+                            sentence_id=sent.global_id,
+                            start=sent.start,
+                            end=sent.end,
+                            full_clause=sent.text,
+                        ),
+                    )
+                )
+    return flagged

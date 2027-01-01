@@ -99,11 +99,18 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 export class ApiClientError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly details?: Record<string, unknown>;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    details?: Record<string, unknown>,
+  ) {
     super(message);
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -161,16 +168,20 @@ async function requestJson<T>(path: string, init: RequestInit): Promise<T> {
   if (!response.ok) {
     let code = `http_${response.status}`;
     let message = `Request failed with status ${response.status}`;
+    let details: Record<string, unknown> | undefined;
     try {
       const errBody = (await response.json()) as ErrorEnvelope;
       if (errBody.error) {
         code = errBody.error.code;
         message = errBody.error.message;
+        if (errBody.error.details && typeof errBody.error.details === "object") {
+          details = errBody.error.details as Record<string, unknown>;
+        }
       }
     } catch {
       // Keep default error message when body is non-JSON
     }
-    throw new ApiClientError(response.status, code, message);
+    throw new ApiClientError(response.status, code, message, details);
   }
 
   return (await response.json()) as T;
@@ -224,12 +235,25 @@ export function patchClaim(
   });
 }
 
+export async function retryProject(
+  projectId: string,
+  token: string,
+): Promise<ProjectWorkspaceResponse> {
+  const raw = await requestJson<RawWorkspace>(`/projects/${projectId}/retry`, {
+    method: "POST",
+    headers: { "X-Project-Token": token },
+  });
+  return normalizeWorkspace(raw);
+}
+
 export function approveBaseline(
   projectId: string,
   token: string,
   approvedBy: string,
   idempotencyKey?: string,
   resolveProposedChanges = false,
+  reviewedFlaggedItems = true,
+  confirmedLatestReply = true,
 ): Promise<VersionRead> {
   return requestJson<VersionRead>(`/projects/${projectId}/approve`, {
     method: "POST",
@@ -240,6 +264,8 @@ export function approveBaseline(
     body: JSON.stringify({
       approved_by: approvedBy,
       resolve_proposed_changes: resolveProposedChanges,
+      reviewed_flagged_items: reviewedFlaggedItems,
+      confirmed_latest_reply: confirmedLatestReply,
     }),
   });
 }

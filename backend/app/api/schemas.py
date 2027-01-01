@@ -68,6 +68,9 @@ class ApproveRequest(BaseModel):
     approved_by: str = Field(min_length=1, max_length=128)
     idempotency_key: str | None = Field(default=None, max_length=128)
     resolve_proposed_changes: bool = True
+    reviewed_flagged_items: bool = True
+    confirmed_latest_reply: bool = True
+    reviewed_uncertain_reply: bool = False
 
 
 class QuestionAnswerInput(BaseModel):
