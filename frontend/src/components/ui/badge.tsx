@@ -18,11 +18,11 @@ const BADGE_CLASSES: Record<BadgeVariant, string> = {
   confirmed:
     "bg-emerald-100 text-emerald-900 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-500/40",
   outlineConfirmed:
-    "bg-emerald-50/70 text-emerald-900 border-emerald-500/70 dark:bg-emerald-950/20 dark:text-emerald-300 dark:border-emerald-500/50",
+    "bg-sky-100 text-sky-900 border-sky-300 dark:bg-sky-950/55 dark:text-sky-200 dark:border-sky-500/45",
   unclear:
     "bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-500/45",
   missing:
-    "bg-rose-100 text-rose-900 border-rose-300 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-500/45",
+    "bg-slate-200 text-slate-800 border-slate-300 dark:bg-slate-800/80 dark:text-slate-200 dark:border-slate-600/60",
   conflict:
     "bg-rose-100 text-rose-950 border-rose-400 dark:bg-rose-950/75 dark:text-rose-200 dark:border-rose-500/60",
 };
