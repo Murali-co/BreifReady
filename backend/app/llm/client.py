@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -23,6 +24,9 @@ logger = logging.getLogger("app.llm")
 SchemaT = TypeVar("SchemaT", bound=BaseModel)
 
 MAX_ANALYSIS_LLM_CALLS = 4
+MAX_ATTEMPTS_PER_STAGE = 2
+MAX_429_RETRY_DELAY_SECONDS = 30.0
+_RETRY_DELAY_RE = re.compile(r"(\d+(?:\.\d+)?)\s*s\b", re.IGNORECASE)
 
 
 class LLMClientError(RuntimeError):
@@ -121,16 +125,19 @@ class ReplayStore:
         return f"{stage}:{digest}"
 
     def get(self, stage: str, user_content: str, replay_key: str | None = None) -> str:
-        """Return recorded JSON payload by explicit replay_key, content hash, or stage."""
+        """Return recorded JSON payload by explicit replay_key or exact content hash."""
         candidates: list[str] = []
         if replay_key:
             candidates.append(replay_key)
         candidates.append(self.compute_key(stage, user_content))
-        candidates.append(stage)
 
         for key in candidates:
             if key in self._entries:
                 return self._entries[key]
+
+        # Allow bare stage key ONLY in explicit in-memory test dicts (never on disk)
+        if stage in self._entries:
+            return self._entries[stage]
 
         if self._replay_dir and self._replay_dir.is_dir():
             for key in candidates:
@@ -139,7 +146,9 @@ class ReplayStore:
                 if path.is_file():
                     return path.read_text(encoding="utf-8")
 
-        raise LLMClientError(f"No replay fixture found for stage '{stage}'.")
+        raise LLMClientError(
+            f"No matching replay fixture found for stage '{stage}' and this message content."
+        )
 
 
 class GenAIInvoker(Protocol):
@@ -258,6 +267,34 @@ class LLMClient:
             return True, code
         return False, code if isinstance(code, int) else None
 
+    @staticmethod
+    def _extract_retry_delay_seconds(exc: genai_errors.APIError) -> float | None:
+        details = getattr(exc, "details", None)
+        if isinstance(details, dict):
+            err_obj = details.get("error", details)
+            if isinstance(err_obj, dict):
+                for item in err_obj.get("details", []) or []:
+                    if isinstance(item, dict) and "retryDelay" in item:
+                        m = _RETRY_DELAY_RE.search(str(item["retryDelay"]))
+                        if m:
+                            return float(m.group(1))
+        msg = str(exc)
+        m = re.search(r"retry(?:\s+in)?\s+(\d+(?:\.\d+)?)\s*s", msg, re.IGNORECASE)
+        return float(m.group(1)) if m else None
+
+    @staticmethod
+    def _classify_api_error(status_code: int | None, exc: genai_errors.APIError) -> str:
+        msg_low = str(exc).lower()
+        if status_code in (401, 403) or "api key" in msg_low or "permission" in msg_low:
+            return f"bad key / authentication error (code={status_code})"
+        if status_code == 404 or ("model" in msg_low and "not found" in msg_low):
+            return f"bad model / not found (code={status_code})"
+        if status_code == 429:
+            return "rate limit (429)"
+        if status_code is not None and 500 <= status_code < 600:
+            return f"Gemini upstream error (code={status_code})"
+        return f"Gemini API error (code={status_code})"
+
     async def generate_structured(
         self,
         *,
@@ -320,17 +357,20 @@ class LLMClient:
 
         local_attempt = 0
         last_error: Exception | None = None
+        first_error_summary: str | None = None
+        last_error_summary: str | None = None
         total_latency_ms = 0.0
         total_tokens = 0
         calls_for_this_stage = 0
 
-        while budget.remaining > 0:
+        while local_attempt < MAX_ATTEMPTS_PER_STAGE and budget.remaining > 0:
             local_attempt += 1
             use_fallback = has_fallback and local_attempt >= 2
             model_name = fallback if use_fallback else primary
             global_call_num = budget.reserve_call()
             calls_for_this_stage += 1
             t0 = time.monotonic()
+            next_sleep_delay: float | None = None
 
             try:
                 raw_text, tokens = await asyncio.wait_for(
@@ -384,6 +424,10 @@ class LLMClient:
                 latency_ms = round((time.monotonic() - t0) * 1000.0, 2)
                 total_latency_ms += latency_ms
                 retryable, status_code = self._is_retryable_api_error(exc)
+                err_desc = self._classify_api_error(status_code, exc)
+                if first_error_summary is None:
+                    first_error_summary = f"{model_name}: {err_desc}"
+                last_error_summary = f"{model_name}: {err_desc}"
                 budget.record(
                     LLMCallRecord(
                         stage=stage,
@@ -409,14 +453,34 @@ class LLMClient:
                     use_fallback,
                 )
                 last_error = exc
+                if status_code == 429:
+                    retry_delay = self._extract_retry_delay_seconds(exc)
+                    if retry_delay is not None and retry_delay > MAX_429_RETRY_DELAY_SECONDS:
+                        raise LLMClientError(
+                            f"Gemini rate limit exceeded on stage '{stage}' "
+                            f"(retry requested in {retry_delay:.0f}s > 30s). "
+                            "Please wait and try again."
+                        ) from exc
+                    if retry_delay is not None and retry_delay > 0:
+                        next_sleep_delay = retry_delay
+
                 if not retryable:
+                    cause = (
+                        f"{first_error_summary}; fallback failed ({last_error_summary})"
+                        if use_fallback and first_error_summary != last_error_summary
+                        else err_desc
+                    )
                     raise LLMClientError(
-                        f"Non-retryable Gemini API error (code={status_code}) on stage '{stage}'."
+                        f"Gemini API failure ({cause}) on stage '{stage}'."
                     ) from exc
 
             except TimeoutError as exc:
                 latency_ms = round((time.monotonic() - t0) * 1000.0, 2)
                 total_latency_ms += latency_ms
+                err_desc = "timeout"
+                if first_error_summary is None:
+                    first_error_summary = f"{model_name}: {err_desc}"
+                last_error_summary = f"{model_name}: {err_desc}"
                 budget.record(
                     LLMCallRecord(
                         stage=stage,
@@ -433,7 +497,7 @@ class LLMClient:
                 )
                 logger.warning(
                     "llm_call stage=%s mode=live model=%s attempt=%d status=timeout "
-                    "latency_ms=%.2f fallback=%s",
+                    "code=408 latency_ms=%.2f fallback=%s",
                     stage,
                     model_name,
                     global_call_num,
@@ -445,6 +509,10 @@ class LLMClient:
             except (ValidationError, json.JSONDecodeError, ValueError) as exc:
                 latency_ms = round((time.monotonic() - t0) * 1000.0, 2)
                 total_latency_ms += latency_ms
+                err_desc = "bad output (invalid JSON)"
+                if first_error_summary is None:
+                    first_error_summary = f"{model_name}: {err_desc}"
+                last_error_summary = f"{model_name}: {err_desc}"
                 budget.record(
                     LLMCallRecord(
                         stage=stage,
@@ -471,11 +539,29 @@ class LLMClient:
                 )
                 last_error = exc
 
-            if budget.remaining > 0 and self._backoff_base_seconds > 0:
-                delay = self._backoff_base_seconds * (2 ** (local_attempt - 1))
-                await self._sleep_fn(delay)
+            if local_attempt < MAX_ATTEMPTS_PER_STAGE and budget.remaining > 0:
+                delay = (
+                    next_sleep_delay
+                    if next_sleep_delay is not None
+                    else self._backoff_base_seconds * (2 ** (local_attempt - 1))
+                )
+                if delay > 0:
+                    await self._sleep_fn(delay)
 
-        raise LLMBudgetExhaustedError(
-            f"Exhausted LLM call budget ({budget.calls_used}/{budget.max_calls}) "
-            f"on stage '{stage}'."
+        cause_detail = (
+            f"{first_error_summary}; fallback failed ({last_error_summary})"
+            if (
+                first_error_summary
+                and last_error_summary
+                and first_error_summary != last_error_summary
+            )
+            else (first_error_summary or "unknown error")
+        )
+        if budget.remaining <= 0:
+            raise LLMBudgetExhaustedError(
+                f"Exhausted LLM call budget ({budget.calls_used}/{budget.max_calls}) "
+                f"on stage '{stage}': {cause_detail}."
+            ) from last_error
+        raise LLMClientError(
+            f"Stage '{stage}' failed after {calls_for_this_stage} attempt(s): {cause_detail}."
         ) from last_error
