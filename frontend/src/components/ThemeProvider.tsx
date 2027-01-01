@@ -27,11 +27,11 @@ function getThemeSnapshot(): ThemeMode {
   } catch {
     // Ignore storage access errors
   }
-  return "dark";
+  return "light";
 }
 
 function getThemeServerSnapshot(): ThemeMode {
-  return "dark";
+  return "light";
 }
 
 export function applyTheme(next: ThemeMode): void {

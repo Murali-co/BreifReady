@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { useTheme } from "@/components/ThemeProvider";
+import { formatDimensionLabel } from "@/lib/labels";
 import { BackendStatus } from "@/components/BackendStatus";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,7 +34,6 @@ interface TopNavHeaderProps {
 }
 
 export function TopNavHeader({
-  projectTitle,
   latestVersionNumber,
   hasWorkspace,
   holdEstimate,
@@ -58,36 +58,15 @@ export function TopNavHeader({
   return (
     <>
       <header className="sticky top-0 z-40 border-b border-[var(--border-subtle)] bg-[var(--surface-bg)]/85 backdrop-blur-xl transition-colors">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
-          {/* Left: Gradient Brand Logo + Project & Version */}
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="flex items-center gap-2 shrink-0">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-sm shadow-indigo-500/35">
-                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-              </div>
-              <span className="font-bold tracking-tight text-base bg-gradient-to-r from-indigo-600 via-violet-600 to-indigo-500 dark:from-indigo-300 dark:via-violet-300 dark:to-white bg-clip-text text-transparent">
-                BriefReady
-              </span>
+        <div className="mx-auto max-w-7xl px-3 sm:px-6 min-h-14 py-2 flex flex-wrap items-center justify-between gap-2">
+          {/* Left: Gradient Brand Logo Only */}
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-sm shadow-indigo-500/35">
+              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
             </div>
-
-            <span
-              className="hidden sm:inline-block h-4 w-px bg-[var(--border-subtle)]"
-              aria-hidden="true"
-            />
-
-            <div className="hidden sm:flex items-center gap-2 min-w-0">
-              <span className="truncate max-w-[200px] text-xs font-medium text-[var(--text-primary)]">
-                {projectTitle}
-              </span>
-              {latestVersionNumber !== null ? (
-                <Badge variant="confirmed">
-                  <Sparkles className="h-3 w-3" aria-hidden="true" />
-                  v{latestVersionNumber}
-                </Badge>
-              ) : (
-                <Badge variant="neutral">Draft</Badge>
-              )}
-            </div>
+            <span className="font-bold tracking-tight text-base bg-gradient-to-r from-indigo-600 via-violet-600 to-indigo-500 dark:from-indigo-300 dark:via-violet-300 dark:to-white bg-clip-text text-transparent">
+              BriefReady
+            </span>
           </div>
 
           {/* Right: Animated Status Pill + Theme Toggle + Settings/User */}
@@ -209,7 +188,7 @@ export function TopNavHeader({
                   <span className="font-mono text-[11px] text-indigo-400">
                     {String(i + 1).padStart(2, "0")}
                   </span>
-                  <code className="text-xs truncate">{dimension}</code>
+                  <span className="text-xs truncate">{formatDimensionLabel(dimension)}</span>
                 </li>
               ))}
             </ol>

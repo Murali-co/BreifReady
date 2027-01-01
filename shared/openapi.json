@@ -1881,6 +1881,13 @@
             "title": "Is Verified Live",
             "default": false
           },
+          "template_fallbacks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Template Fallbacks"
+          },
           "claims": {
             "items": {
               "$ref": "#/components/schemas/ClaimWithEvidenceRead"
@@ -1985,6 +1992,11 @@
           "status": {
             "type": "string",
             "title": "Status"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": "template"
           },
           "impact_preview": {
             "items": {

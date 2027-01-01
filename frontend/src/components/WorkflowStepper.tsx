@@ -1,31 +1,38 @@
 "use client";
 
-import { motion } from "framer-motion";
+import { useRef } from "react";
 import {
   AlertTriangle,
   Check,
   FileText,
   GitBranch,
+  Lock,
   MessageSquarePlus,
   SearchCheck,
   ShieldCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+export type WorkspaceTabId = "paste" | "audit" | "divergence" | "reply" | "approve";
+
 interface WorkflowStepperProps {
+  activeTab: WorkspaceTabId;
+  onSelectTab: (tab: WorkspaceTabId) => void;
   hasWorkspace: boolean;
+  claimsCount: number;
+  questionsCount: number;
   messageCount: number;
-  hasQuestionsOrDivergence: boolean;
+  blockersCount: number;
   hasActiveConflict: boolean;
   hasProposedChange: boolean;
   latestVersionNumber: number | null;
 }
 
 interface StepDef {
-  id: string;
+  id: WorkspaceTabId;
   stepNumber: number;
   label: string;
-  targetId: string;
+  disabledReason: string;
   icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
 }
 
@@ -34,141 +41,216 @@ const STEPS: readonly StepDef[] = [
     id: "paste",
     stepNumber: 1,
     label: "Paste",
-    targetId: "composer-heading",
+    disabledReason: "",
     icon: FileText,
   },
   {
     id: "audit",
     stepNumber: 2,
     label: "Audit",
-    targetId: "review-claims-heading",
+    disabledReason: "Analyze a client message first to view audited claims.",
     icon: SearchCheck,
   },
   {
     id: "divergence",
     stepNumber: 3,
     label: "Divergence & Questions",
-    targetId: "divergence-heading",
+    disabledReason: "Analyze a client message first to view scope options and questions.",
     icon: GitBranch,
   },
   {
     id: "reply",
     stepNumber: 4,
     label: "Reply / Simulate",
-    targetId: "reply-composer-heading",
+    disabledReason: "Analyze a client message first to reply or simulate answers.",
     icon: MessageSquarePlus,
   },
   {
     id: "approve",
     stepNumber: 5,
     label: "Approve",
-    targetId: "readiness-heading",
+    disabledReason: "Analyze a client message first before approving a baseline.",
     icon: ShieldCheck,
   },
 ];
 
 export function WorkflowStepper({
+  activeTab,
+  onSelectTab,
   hasWorkspace,
+  claimsCount,
+  questionsCount,
   messageCount,
-  hasQuestionsOrDivergence,
+  blockersCount,
   hasActiveConflict,
   hasProposedChange,
   latestVersionNumber,
 }: WorkflowStepperProps) {
-  function scrollToSection(targetId: string) {
-    const el = document.getElementById(targetId);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "start" });
+  const tabRefs = useRef<Partial<Record<WorkspaceTabId, HTMLButtonElement | null>>>({});
+
+  function isStepComplete(id: WorkspaceTabId): boolean {
+    if (!hasWorkspace) return false;
+    if (id === "paste") return true;
+    if (id === "audit") return claimsCount > 0 && !hasActiveConflict;
+    if (id === "divergence") {
+      return questionsCount === 0 || (messageCount > 1 && !hasActiveConflict);
     }
+    if (id === "reply") return messageCount > 1 && !hasActiveConflict;
+    if (id === "approve") {
+      return latestVersionNumber !== null && !hasActiveConflict && !hasProposedChange;
+    }
+    return false;
   }
 
-  function getStepStatus(id: string): "done" | "active" | "conflict" | "upcoming" {
-    if (!hasWorkspace) {
-      return id === "paste" ? "active" : "upcoming";
-    }
-    if (id === "paste") return "done";
-    if (id === "audit") {
-      return hasActiveConflict ? "conflict" : "done";
-    }
-    if (id === "divergence") {
-      return hasQuestionsOrDivergence ? "done" : "upcoming";
-    }
-    if (id === "reply") {
-      if (hasActiveConflict && !hasProposedChange) return "conflict";
-      if (messageCount > 1 || hasProposedChange) return "done";
-      return "active";
-    }
+  function getTabCountLabel(id: WorkspaceTabId): string | null {
+    if (!hasWorkspace) return null;
+    if (id === "audit") return `${claimsCount}`;
+    if (id === "divergence") return `${questionsCount}`;
+    if (id === "reply") return `M${messageCount}`;
     if (id === "approve") {
-      if (latestVersionNumber !== null && !hasActiveConflict && !hasProposedChange) {
-        return "done";
-      }
-      if (hasActiveConflict && !hasProposedChange) {
-        return "conflict";
-      }
-      return "active";
+      if (latestVersionNumber !== null) return `v${latestVersionNumber}`;
+      return blockersCount > 0 ? `${blockersCount} open` : "Ready";
     }
-    return "upcoming";
+    return null;
+  }
+
+  function handleKeyDown(e: React.KeyboardEvent<HTMLButtonElement>, currentIndex: number) {
+    const enabledSteps = STEPS.filter((s) => s.id === "paste" || hasWorkspace);
+    const currentEnabledIdx = enabledSteps.findIndex((s) => s.id === STEPS[currentIndex]?.id);
+    if (currentEnabledIdx === -1) return;
+
+    let nextStep: StepDef | undefined;
+    if (e.key === "ArrowRight") {
+      nextStep = enabledSteps[(currentEnabledIdx + 1) % enabledSteps.length];
+    } else if (e.key === "ArrowLeft") {
+      nextStep =
+        enabledSteps[(currentEnabledIdx - 1 + enabledSteps.length) % enabledSteps.length];
+    } else if (e.key === "Home") {
+      nextStep = enabledSteps[0];
+    } else if (e.key === "End") {
+      nextStep = enabledSteps[enabledSteps.length - 1];
+    } else {
+      return;
+    }
+
+    if (nextStep) {
+      e.preventDefault();
+      onSelectTab(nextStep.id);
+      tabRefs.current[nextStep.id]?.focus();
+    }
   }
 
   return (
-    <nav
-      aria-label="BriefReady workflow steps"
-      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)]/90 px-3 py-2.5 shadow-[var(--shadow-card)] backdrop-blur-md"
-    >
-      <ol className="flex flex-wrap items-center justify-between gap-2">
-        {STEPS.map((step, index) => {
-          const status = getStepStatus(step.id);
-          const Icon = step.icon;
-          return (
-            <li key={step.id} className="flex items-center gap-2 min-w-0">
+    <div className="space-y-1.5">
+      <div
+        role="tablist"
+        aria-label="BriefReady workflow steps"
+        className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-2 shadow-[var(--shadow-card)] overflow-x-auto"
+      >
+        <div className="flex items-center gap-1.5 min-w-max sm:min-w-0 sm:grid sm:grid-cols-5">
+          {STEPS.map((step, index) => {
+            const isDisabled = step.id !== "paste" && !hasWorkspace;
+            const isActive = activeTab === step.id;
+            const isDone = isStepComplete(step.id);
+            const showConflictWarning =
+              hasWorkspace && hasActiveConflict && (step.id === "reply" || step.id === "audit");
+            const countLabel = getTabCountLabel(step.id);
+            const Icon = step.icon;
+
+            return (
               <button
+                key={step.id}
+                ref={(el) => {
+                  tabRefs.current[step.id] = el;
+                }}
                 type="button"
-                onClick={() => scrollToSection(step.targetId)}
-                disabled={!hasWorkspace && step.id !== "paste"}
+                role="tab"
+                id={`tab-${step.id}`}
+                aria-selected={isActive}
+                aria-controls={`panel-${step.id}`}
+                aria-disabled={isDisabled}
+                disabled={isDisabled}
+                tabIndex={isActive ? 0 : -1}
+                title={isDisabled ? step.disabledReason : step.label}
+                onClick={() => {
+                  if (!isDisabled) onSelectTab(step.id);
+                }}
+                onKeyDown={(e) => handleKeyDown(e, index)}
                 className={cn(
-                  "flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all duration-150 cursor-pointer disabled:cursor-default disabled:opacity-65",
-                  status === "done" &&
-                    "bg-emerald-500/12 text-emerald-800 border border-emerald-500/35 dark:text-emerald-300",
-                  status === "active" &&
-                    "bg-gradient-to-r from-indigo-500/20 to-violet-500/20 text-indigo-900 border border-indigo-500/50 shadow-sm shadow-indigo-500/15 dark:text-indigo-200",
-                  status === "conflict" &&
-                    "bg-rose-500/15 text-rose-900 border border-rose-500/50 dark:text-rose-200",
-                  status === "upcoming" &&
-                    "border border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]",
+                  "group flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500",
+                  isDisabled &&
+                    "border-transparent text-[var(--text-muted)] opacity-50 cursor-not-allowed",
+                  !isDisabled &&
+                    isActive &&
+                    "border-indigo-600 bg-indigo-600 text-white shadow-sm dark:border-indigo-500 dark:bg-indigo-600",
+                  !isDisabled &&
+                    !isActive &&
+                    showConflictWarning &&
+                    "border-rose-300 bg-rose-50 text-rose-900 hover:bg-rose-100 dark:border-rose-500/45 dark:bg-rose-950/35 dark:text-rose-200",
+                  !isDisabled &&
+                    !isActive &&
+                    !showConflictWarning &&
+                    isDone &&
+                    "border-emerald-200 bg-emerald-50/80 text-emerald-900 hover:bg-emerald-100/80 dark:border-emerald-500/35 dark:bg-emerald-950/25 dark:text-emerald-200",
+                  !isDisabled &&
+                    !isActive &&
+                    !showConflictWarning &&
+                    !isDone &&
+                    "border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50 text-[var(--text-primary)] hover:bg-[var(--surface-hover)]",
                 )}
               >
-                <span
-                  className={cn(
-                    "flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold shrink-0",
-                    status === "done" && "bg-emerald-600 text-white",
-                    status === "active" &&
-                      "bg-gradient-to-br from-indigo-500 to-violet-500 text-white",
-                    status === "conflict" && "bg-rose-600 text-white",
-                    status === "upcoming" && "bg-[var(--surface-elevated)] text-[var(--text-muted)]",
-                  )}
-                >
-                  {status === "done" ? (
-                    <Check className="h-3 w-3" aria-hidden="true" />
-                  ) : status === "conflict" ? (
-                    <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-                  ) : (
-                    step.stepNumber
-                  )}
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className={cn(
+                      "flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold",
+                      isActive
+                        ? "bg-indigo-900/80 text-white"
+                        : showConflictWarning
+                          ? "bg-rose-500 text-white"
+                          : isDone
+                            ? "bg-emerald-600 text-white"
+                            : "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200",
+                    )}
+                  >
+                    {isDisabled ? (
+                      <Lock className="h-3 w-3" aria-hidden="true" />
+                    ) : showConflictWarning && !isActive ? (
+                      <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                    ) : isDone ? (
+                      <Check className="h-3 w-3" aria-hidden="true" />
+                    ) : (
+                      step.stepNumber
+                    )}
+                  </span>
+                  <Icon className="h-3.5 w-3.5 shrink-0 hidden md:block" aria-hidden={true} />
+                  <span className="truncate">{step.label}</span>
                 </span>
-                <Icon className="h-3.5 w-3.5 hidden sm:inline shrink-0" aria-hidden={true} />
-                <span className="truncate">{step.label}</span>
-              </button>
 
-              {index < STEPS.length - 1 && (
-                <motion.span
-                  aria-hidden="true"
-                  className="hidden lg:inline-block h-px w-4 bg-[var(--border-subtle)]"
-                />
-              )}
-            </li>
-          );
-        })}
-      </ol>
-    </nav>
+                {countLabel !== null && (
+                  <span
+                    className={cn(
+                      "shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold",
+                      isActive
+                        ? "bg-indigo-900/80 text-white"
+                        : showConflictWarning
+                          ? "bg-rose-200/80 text-rose-950 dark:bg-rose-900/70 dark:text-rose-100"
+                          : "bg-slate-200/80 text-slate-700 dark:bg-slate-800 dark:text-slate-200",
+                    )}
+                  >
+                    {countLabel}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {!hasWorkspace && (
+        <p className="text-xs text-[var(--text-muted)] px-1">
+          Steps 2–5 unlock automatically after you analyze a client message.
+        </p>
+      )}
+    </div>
   );
 }

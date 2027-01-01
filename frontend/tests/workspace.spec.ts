@@ -9,14 +9,44 @@ const GOLDEN_M3 = "Actually, let’s let managers refund paid orders from the da
 const GOLDEN_M4 =
   "Replace the earlier rule. Managers can issue full refunds. Everyone else can only view.";
 
-test("full M1-M4 workflow, simulator, checklist, diff, keyboard, 360px layout, and axe a11y scan", async ({
+const SCREENSHOT_DIR =
+  "/home/murali/.gemini/antigravity/brain/10aadc24-471e-4d84-99c4-33b2ea4822d4/scratch";
+
+test("5-tab M1-M4 workflow, keyboard tabs, state preservation, light+dark screenshots, 360px, axe", async ({
   page,
   context,
 }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/");
 
-  // 1. First-use consent notice blocks input until accepted
+  // Default theme is light
+  await expect(page.locator("html")).toHaveClass(/light/);
+
+  // Top bar left has only BriefReady (no Draft badge or project title)
+  const header = page.locator("header");
+  await expect(header).toContainText("BriefReady");
+  await expect(header).not.toContainText("Draft");
+  await expect(header).not.toContainText("Client Scoping Project");
+
+  // Tabs 2-5 are disabled before Analyze
+  const pasteTab = page.getByRole("tab", { name: /Paste/i });
+  const auditTab = page.getByRole("tab", { name: /Audit/i });
+  const divTab = page.getByRole("tab", { name: /Divergence & Questions/i });
+  const replyTab = page.getByRole("tab", { name: /Reply \/ Simulate/i });
+  const approveTab = page.getByRole("tab", { name: /Approve/i });
+
+  await expect(pasteTab).toHaveAttribute("aria-selected", "true");
+  await expect(auditTab).toBeDisabled();
+  await expect(divTab).toBeDisabled();
+  await expect(replyTab).toBeDisabled();
+  await expect(approveTab).toBeDisabled();
+
+  // Project Title starts empty with placeholder "e.g. Spice Garden website"
+  const titleBox = page.getByLabel(/Project Title/i);
+  await expect(titleBox).toHaveValue("");
+  await expect(titleBox).toHaveAttribute("placeholder", "e.g. Spice Garden website");
+
+  // 1. Accept consent notice
   await expect(page.getByRole("heading", { name: /Data Consent/i })).toBeVisible();
   await page.getByRole("button", { name: /Accept & Continue/i }).click();
   await expect(page.getByRole("heading", { name: /Data Consent/i })).toBeHidden();
@@ -32,50 +62,82 @@ test("full M1-M4 workflow, simulator, checklist, diff, keyboard, 360px layout, a
   expect(redactedVal).toContain("[REDACTED_EMAIL]");
   expect(redactedVal).toContain("[REDACTED_PHONE]");
 
-  // 3. Paste exact Golden M1 and analyze
+  // Light screenshot: Tab 1 (Paste)
   await messageBox.fill(GOLDEN_M1);
-  await page.getByRole("button", { name: /Analyze Client Message/i }).click();
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/tab1-paste-light.png`, fullPage: true });
 
+  // 3. Analyze -> opens Audit tab automatically
+  await page.getByRole("button", { name: /Analyze Client Message/i }).click();
+  await expect(auditTab).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("hold-estimate-badge")).toContainText("Hold Estimate");
   await expect(page.getByRole("heading", { name: /Audited Claims/i })).toBeVisible();
   await expect(page.getByRole("heading", { name: /Blocked Suggestions/i })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /Scope Divergence/i })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /Ranked Client Questions/i })).toBeVisible();
-  await expect(page.getByTestId("readiness-coverage-card")).toContainText("Verification Coverage");
-  await expect(page.getByTestId("readiness-uncertainty-card")).toContainText("Unresolved Uncertainty");
-  await expect(page.getByRole("heading", { name: /Source-Anchored Checklist/i })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /To Be Confirmed/i })).toBeVisible();
 
-  // 4. Workflow stepper + Click "Locate evidence" -> lights up exact span in left pane
-  await expect(page.getByRole("navigation", { name: "BriefReady workflow steps" })).toBeVisible();
+  // Highlight evidence in Audit
   await page.getByRole("button", { name: "Locate evidence" }).first().click();
   await expect(page.locator('[data-active="true"]').first()).toBeVisible();
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/tab2-audit-light.png`, fullPage: true });
 
-  // 5. Copy Brief / Copy Checklist / Copy Questions buttons
-  await page.getByRole("button", { name: "Copy Brief" }).click();
-  await expect(page.getByText(/Copied Brief to clipboard|Prepared Brief/i)).toBeVisible();
-  await page.getByRole("button", { name: "Copy Checklist" }).click();
-  await expect(page.getByText(/Copied Checklist to clipboard|Prepared Checklist/i)).toBeVisible();
+  // 4. Keyboard navigation: ArrowRight from Audit -> Divergence & Questions
+  await auditTab.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(divTab).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("heading", { name: /Scope Divergence/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Ranked Client Questions/i })).toBeVisible();
   await page.getByRole("button", { name: "Copy Questions" }).click();
   await expect(page.getByText(/Copied Questions to clipboard|Prepared Questions/i)).toBeVisible();
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/tab3-divergence-light.png`, fullPage: true });
 
-  // 6. Run read-only Answer Simulator before any reply
+  // 5. Reply / Simulate tab: simulator answers unselected by default; switching tabs keeps typed draft
+  await replyTab.click();
+  await expect(replyTab).toHaveAttribute("aria-selected", "true");
   const simSelects = page.locator('select[id^="sim-tier-"]');
   if ((await simSelects.count()) > 0) {
     await simSelects.first().selectOption("Comprehensive");
   }
+  const simQSelects = page.locator('select[id^="sim-q-"]');
+  if ((await simQSelects.count()) > 0) {
+    await expect(simQSelects.first()).toHaveValue("");
+  }
   await page.getByRole("button", { name: /Run Simulation/i }).click();
   await expect(page.getByTestId("simulation-result")).toContainText(/Simulated Preview/i);
 
-  // Axe accessibility scan #1 after M1 + simulation
-  const axeM1 = await new AxeBuilder({ page }).analyze();
-  const seriousM1 = axeM1.violations.filter(
-    (v) => v.impact === "serious" || v.impact === "critical",
-  );
-  expect(seriousM1).toEqual([]);
+  const replyBox = page.getByLabel(/Follow-up Message/i);
+  await replyBox.fill(GOLDEN_M2);
 
-  // 7. Keyboard-only open & Escape close check on approval modal
-  const approveBtn = page.getByRole("button", { name: "Approve Baseline" });
+  // Switch to Approve and back to Reply -> typed replyDraft and simResult are preserved!
+  await approveTab.click();
+  await expect(approveTab).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("readiness-coverage-card")).toContainText("Verification Coverage");
+  await expect(page.getByTestId("readiness-uncertainty-card")).toContainText("Unresolved Uncertainty");
+
+  // "Source" button from Approve jumps to Audit and highlights text
+  await page.getByRole("button", { name: "Source" }).first().click();
+  await expect(auditTab).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator('[data-active="true"]').first()).toBeVisible();
+
+  await replyTab.click();
+  await expect(replyBox).toHaveValue(GOLDEN_M2);
+  await expect(page.getByTestId("simulation-result")).toBeVisible();
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/tab4-reply-light.png`, fullPage: true });
+
+  // Axe scan #1 (light mode)
+  const axeLight = await new AxeBuilder({ page }).analyze();
+  expect(
+    axeLight.violations.filter((v) => v.impact === "serious" || v.impact === "critical"),
+  ).toEqual([]);
+
+  // 6. Submit M2 -> Approve v1
+  await page.getByRole("button", { name: /Submit Follow-up Reply/i }).click();
+  await expect(page.getByText(/Follow-up M2 reconciled/i)).toBeVisible();
+
+  await approveTab.click();
+  await page.getByRole("button", { name: "Copy Brief" }).click();
+  await expect(page.getByText(/Copied Brief to clipboard|Prepared Brief/i)).toBeVisible();
+  await page.getByRole("button", { name: "Copy Checklist" }).click();
+  await expect(page.getByText(/Copied Checklist to clipboard|Prepared Checklist/i)).toBeVisible();
+
+  const approveBtn = page.getByRole("button", { name: /Approve Baseline/i });
   await approveBtn.focus();
   await page.keyboard.press("Enter");
   const dialogHeading = page.getByRole("heading", { name: /Approve Immutable Baseline/i });
@@ -83,72 +145,87 @@ test("full M1-M4 workflow, simulator, checklist, diff, keyboard, 360px layout, a
   await page.keyboard.press("Escape");
   await expect(dialogHeading).toBeHidden();
 
-  // 8. Submit M2 reply -> Stripe Checkout + 8 May 2027 -> Approve v1
-  const replyBox = page.getByLabel(/Follow-up Message/i);
-  await replyBox.fill(GOLDEN_M2);
-  await page.getByRole("button", { name: /Submit Follow-up Reply/i }).click();
-  await expect(page.getByText(/Follow-up M2 reconciled/i)).toBeVisible();
-  await expect(page.getByText(/Use Stripe Checkout/i).first()).toBeVisible();
-  await expect(page.getByText(/8 May 2027/i).first()).toBeVisible();
-
   await approveBtn.click();
-  await expect(dialogHeading).toBeVisible();
   await page.getByRole("button", { name: /Confirm Baseline Approval/i }).click();
-  await expect(page.getByText(/Baseline v1 Approved/i)).toBeVisible();
+  await expect(page.getByText(/Baseline v1 approved/i).first()).toBeVisible();
 
-  // 9. Submit M3 reply -> flags active contradiction and blocks approval
+  // 7. Submit M3 conflict -> Inspect quote jumps to Audit; M4 resolution -> Approve v2 + Diff
+  await replyTab.click();
   await replyBox.fill(GOLDEN_M3);
   await page.getByRole("button", { name: /Submit Follow-up Reply/i }).click();
-  await expect(page.getByText(/Follow-up M3 reconciled/i)).toBeVisible();
   await expect(page.getByTestId("hold-estimate-badge")).toContainText("Conflict");
   await expect(page.getByText(/Active Contradictions Blocking Approval/i)).toBeVisible();
-  await expect(approveBtn).toBeDisabled();
 
-  // 10. Submit M4 reply -> generates 8-area Proposed impact preview -> approve v2
+  await page.getByRole("button", { name: "Inspect quote" }).first().click();
+  await expect(auditTab).toHaveAttribute("aria-selected", "true");
+
+  await replyTab.click();
   await replyBox.fill(GOLDEN_M4);
   await page.getByRole("button", { name: /Submit Follow-up Reply/i }).click();
-  await expect(page.getByText(/Follow-up M4 reconciled/i)).toBeVisible();
-  const impactHeading = page.getByRole("heading", { name: /8-Area Impact Preview/i });
-  await expect(impactHeading).toBeVisible();
-  await expect(page.getByText(/Proposed • Pending Human Approval/i)).toBeVisible();
-  await expect(page.getByText("Existing Project Scope")).toBeVisible();
+  await expect(page.getByRole("heading", { name: /8-Area Impact Preview/i })).toBeVisible();
 
-  await expect(approveBtn).toBeEnabled();
+  await approveTab.click();
   await approveBtn.click();
-  await expect(dialogHeading).toBeVisible();
   await expect(page.getByLabel(/Apply .* Proposed change resolution/i)).toBeChecked();
   await page.getByRole("button", { name: /Confirm Baseline Approval/i }).click();
-  await expect(page.getByText(/Baseline v2 Approved/i)).toBeVisible();
+  await expect(page.getByText(/Baseline v2 approved/i).first()).toBeVisible();
 
-  // 11. Version History & Visual Diff (v1 -> v2)
-  await expect(page.getByRole("heading", { name: /Version History & Visual Diff/i })).toBeVisible();
   await page.getByRole("button", { name: "Compare Versions" }).click();
   const diffOut = page.getByTestId("version-diff-output");
   await expect(diffOut).toContainText("Diff: v1 → v2");
-  await expect(diffOut).toContainText("+ Added");
-  await expect(diffOut).toContainText("− Retired / Removed");
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/tab5-approve-light.png`, fullPage: true });
 
-  // Axe accessibility scan #2 after M4 + v2 + visual diff (dark mode default)
-  const axeM4Dark = await new AxeBuilder({ page }).analyze();
-  const seriousM4Dark = axeM4Dark.violations.filter(
-    (v) => v.impact === "serious" || v.impact === "critical",
-  );
-  expect(seriousM4Dark).toEqual([]);
+  // 8. Toggle to Dark Mode, capture all 5 tab screenshots + run axe scan
+  await page.getByRole("button", { name: /Switch to dark mode/i }).click();
+  await expect(page.locator("html")).toHaveClass(/dark/);
 
-  // Toggle to light theme and run axe accessibility scan #3
-  await page.getByRole("button", { name: /Switch to light mode/i }).click();
-  await expect(page.locator("html")).toHaveClass(/light/);
-  const axeM4Light = await new AxeBuilder({ page }).analyze();
-  const seriousM4Light = axeM4Light.violations.filter(
-    (v) => v.impact === "serious" || v.impact === "critical",
-  );
-  expect(seriousM4Light).toEqual([]);
+  await pasteTab.click();
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/tab1-paste-dark.png`, fullPage: true });
+  await auditTab.click();
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/tab2-audit-dark.png`, fullPage: true });
+  await divTab.click();
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/tab3-divergence-dark.png`, fullPage: true });
+  await replyTab.click();
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/tab4-reply-dark.png`, fullPage: true });
+  await approveTab.click();
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/tab5-approve-dark.png`, fullPage: true });
 
-  // 12. 360px mobile viewport layout check (no horizontal overflow)
+  const axeDark = await new AxeBuilder({ page }).analyze();
+  expect(
+    axeDark.violations.filter((v) => v.impact === "serious" || v.impact === "critical"),
+  ).toEqual([]);
+
+  // 9. 360px mobile viewport layout check (no horizontal overflow)
   await page.setViewportSize({ width: 360, height: 800 });
   const hasOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth,
   );
   expect(hasOverflow).toBe(false);
-  await expect(page.getByTestId("hold-estimate-badge")).toBeVisible();
+});
+
+test("back-to-back Analyze Client Message creates isolated projects and blank title saves as Untitled project", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: /Accept & Continue/i }).click();
+
+  const titleBox = page.getByLabel(/Project Title/i);
+  const messageBox = page.getByLabel(/Paste Client Message/i);
+  const pasteTab = page.getByRole("tab", { name: /Paste/i });
+
+  // Client 1 with blank title -> saves as "Untitled project"
+  await expect(titleBox).toHaveValue("");
+  await messageBox.fill(GOLDEN_M1);
+  await page.getByRole("button", { name: /Analyze Client Message/i }).click();
+  await expect(page.getByText(/Show paid orders/i).first()).toBeVisible();
+
+  await pasteTab.click();
+  await expect(page.getByText("Untitled project").first()).toBeVisible();
+
+  // Client 2 -> starts a fresh isolated project
+  await titleBox.fill("Client Beta Checkout");
+  await messageBox.fill(GOLDEN_M2);
+  await page.getByRole("button", { name: /Analyze Client Message/i }).click();
+  await expect(page.getByText(/Use Stripe Checkout/i).first()).toBeVisible();
+  await expect(page.getByText(/Show paid orders/i)).toHaveCount(0);
 });

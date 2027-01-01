@@ -39,7 +39,7 @@ function getHighlightClasses(
       "bg-amber-500/20 text-amber-950 border-b-2 border-amber-500/70 dark:bg-amber-500/20 dark:text-amber-100 dark:border-amber-400/80";
   } else if (hasBlueSubtype) {
     tone =
-      "bg-emerald-500/10 text-emerald-950 border border-emerald-500/60 dark:bg-emerald-950/40 dark:text-emerald-200 dark:border-emerald-400/65";
+      "bg-sky-500/15 text-sky-950 border border-sky-500/60 dark:bg-sky-950/45 dark:text-sky-200 dark:border-sky-400/65";
   }
 
   const overlapClass =

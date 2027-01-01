@@ -5,8 +5,11 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
+from pydantic import BaseModel, Field
+
+from app.llm.client import CallBudget, LLMClient, LLMClientError
 from app.pipeline.nli import NLIModelProtocol
 from app.pipeline.normalizer import NormalizedMessage
 from app.pipeline.verifier import (
@@ -40,6 +43,73 @@ _RESOLUTION_CUE_RE = re.compile(
     r"instead\s+of\s+(?:the\s+)?earlier|new\s+rule|updated\s+rule)\b",
     re.IGNORECASE,
 )
+
+_NATURAL_RESOLUTION_RE = re.compile(
+    r"\b(?:yes|yeah|yep|go\s+ahead|confirmed?|let['’]?s\s+(?:add|keep|do|include|enable|allow)|"
+    r"please\s+(?:add|keep|include|enable|allow)|add\s+\w+|keep\s+(?:it|the\s+exclusion))\b",
+    re.IGNORECASE,
+)
+
+_GENERIC_CONTEXT_STEMS: frozenset[str] = frozenset(
+    {
+        "able",
+        "admin",
+        "allow",
+        "also",
+        "buil",
+        "build",
+        "can",
+        "clean",
+        "client",
+        "customer",
+        "dashboard",
+        "feature",
+        "just",
+        "let",
+        "manager",
+        "need",
+        "now",
+        "onlin",
+        "online",
+        "our",
+        "page",
+        "panel",
+        "people",
+        "pleas",
+        "please",
+        "run",
+        "should",
+        "simple",
+        "site",
+        "small",
+        "staff",
+        "system",
+        "use",
+        "user",
+        "want",
+        "websit",
+        "website",
+        "will",
+    }
+)
+
+
+def _normalize_stem(word: str) -> str:
+    w = word.lower().strip("'-")
+    if len(w) > 5 and w.endswith("ing"):
+        w = w[:-3]
+    elif len(w) > 4 and w.endswith("ies"):
+        w = w[:-3] + "y"
+    elif len(w) > 4 and w.endswith("ed"):
+        w = w[:-2]
+    elif len(w) > 3 and w.endswith("s") and not w.endswith("ss"):
+        w = w[:-1]
+    return w
+
+
+def _action_object_stems(text: str) -> set[str]:
+    raw_stems = {_normalize_stem(s) for s in _content_stems(text)}
+    return {s for s in raw_stems if len(s) >= 3 and s not in _GENERIC_CONTEXT_STEMS}
 
 
 @dataclass(frozen=True)
@@ -84,12 +154,14 @@ def extract_explicit_dates(messages: Sequence[NormalizedMessage]) -> list[dict[s
     return flagged
 
 
-def is_explicit_resolution_message(raw_text: str) -> bool:
-    """Return True when a message explicitly instructs replacing an earlier rule."""
-    return bool(_RESOLUTION_CUE_RE.search(raw_text))
+def is_explicit_resolution_message(raw_text: str, *, has_open_conflicts: bool = False) -> bool:
+    """Return True when a message resolves an earlier rule (explicitly or naturally)."""
+    if _RESOLUTION_CUE_RE.search(raw_text):
+        return True
+    return bool(has_open_conflicts and _NATURAL_RESOLUTION_RE.search(raw_text))
 
 
-def _claims_contradict(
+def _score_contradiction(
     *,
     old_text: str,
     old_clause: str,
@@ -97,8 +169,8 @@ def _claims_contradict(
     old_dimension: str,
     new_res: VerificationResult,
     nli: NLIModelProtocol | None,
-) -> str | None:
-    """Return contradiction reason if new_res contradicts an earlier active fact/exclusion."""
+) -> tuple[float, str] | None:
+    """Return (match_score, reason) if new_res contradicts an earlier active fact/exclusion."""
     if new_res.evidence is None or new_res.status != "verified":
         return None
     if new_res.classification == "Missing":
@@ -107,33 +179,51 @@ def _claims_contradict(
     new_clause = new_res.evidence.full_clause
     new_is_exclusion = new_res.subtype == "Confirmed • Exclusion" or _is_negated(new_res.claim_text)
 
-    old_stems = _content_stems(f"{old_text} {old_clause}")
-    new_stems = _content_stems(f"{new_res.claim_text} {new_clause}")
-    shared_stems = old_stems & new_stems
+    old_ao = _action_object_stems(f"{old_text} {old_clause}")
+    new_ao = _action_object_stems(f"{new_res.claim_text} {new_clause}")
+    shared_ao = old_ao & new_ao
 
-    # Must share a concrete domain concept (or at least 1 strong shared noun in same dimension)
-    if not shared_stems:
+    # Require same action+object overlap; NLI alone must never flag unrelated actions.
+    if not shared_ao:
         return None
-    if old_dimension != new_res.dimension and len(shared_stems) < 2:
+    if old_dimension != new_res.dimension and len(shared_ao) < 2:
         return None
 
-    # Opposite negation polarity on shared subject -> clear contradiction
-    if old_is_exclusion != new_is_exclusion:
-        return (
-            f"Contradicts earlier rule ({old_clause!r}) with new rule ({new_clause!r}) "
-            f"on {', '.join(sorted(shared_stems))}."
-        )
-
-    # Otherwise consult real NLI model on declarative client statements if available
+    nli_contr_score = 0.0
     if nli is not None and nli.is_available:
         h_old = to_declarative_hypothesis(old_text, is_exclusion=old_is_exclusion)
         h_new = to_declarative_hypothesis(new_res.claim_text, is_exclusion=new_is_exclusion)
         pred = nli.predict(h_old, h_new)
-        if pred.label == "contradiction" and pred.score >= 0.75:
-            return (
-                f"NLI-detected contradiction ({pred.score:.2f}) between "
-                f"{old_clause!r} and {new_clause!r}."
-            )
+        if pred.label == "contradiction":
+            nli_contr_score = pred.score
+
+    # Opposite negation polarity on shared action/object -> clear contradiction
+    if old_is_exclusion != new_is_exclusion:
+        score = (
+            (1000.0 if old_is_exclusion else 0.0)
+            + 100.0 * len(shared_ao)
+            + (50.0 if old_dimension == new_res.dimension else 0.0)
+            + 10.0 * nli_contr_score
+        )
+        reason = (
+            f"Contradicts earlier rule ({old_clause!r}) with new rule ({new_clause!r}) "
+            f"on {', '.join(sorted(shared_ao))}."
+        )
+        return score, reason
+
+    # Same polarity requires strong NLI contradiction ON TOP of shared action+object (>= 2 stems)
+    if len(shared_ao) >= 2 and nli_contr_score >= 0.85:
+        score = (
+            (1000.0 if old_is_exclusion else 0.0)
+            + 100.0 * len(shared_ao)
+            + (50.0 if old_dimension == new_res.dimension else 0.0)
+            + 10.0 * nli_contr_score
+        )
+        reason = (
+            f"NLI-detected contradiction ({nli_contr_score:.2f}) between "
+            f"{old_clause!r} and {new_clause!r}."
+        )
+        return score, reason
 
     return None
 
@@ -144,16 +234,21 @@ def find_contradictions(
     new_results: Sequence[VerificationResult],
     nli: NLIModelProtocol | None = None,
 ) -> list[DetectedContradiction]:
-    """Compare new verified claims against earlier active claims and latest baseline facts."""
+    """Compare new verified claims against ALL earlier claims, checking exclusions first."""
+    ordered_existing = sorted(
+        existing_claims,
+        key=lambda item: 0 if bool(item.get("is_exclusion", False)) else 1,
+    )
     detected: list[DetectedContradiction] = []
     for new_res in new_results:
         if new_res.status != "verified" or new_res.evidence is None:
             continue
-        for old in existing_claims:
+        best: tuple[float, DetectedContradiction] | None = None
+        for old in ordered_existing:
             old_ev_id = old.get("evidence_id")
             if not old_ev_id:
                 continue
-            reason = _claims_contradict(
+            scored = _score_contradiction(
                 old_text=str(old["claim_text"]),
                 old_clause=str(old["full_clause"]),
                 old_is_exclusion=bool(old.get("is_exclusion", False)),
@@ -161,19 +256,22 @@ def find_contradictions(
                 new_res=new_res,
                 nli=nli,
             )
-            if reason is not None:
-                detected.append(
-                    DetectedContradiction(
-                        old_claim_id=str(old["claim_id"]),
-                        old_claim_text=str(old["claim_text"]),
-                        old_evidence_id=str(old_ev_id),
-                        old_quote=str(old["full_clause"]),
-                        old_dimension=old["dimension"],
-                        new_result=new_res,
-                        reason=reason,
-                    )
-                )
-                break
+            if scored is None:
+                continue
+            match_score, reason = scored
+            cand = DetectedContradiction(
+                old_claim_id=str(old["claim_id"]),
+                old_claim_text=str(old["claim_text"]),
+                old_evidence_id=str(old_ev_id),
+                old_quote=str(old["full_clause"]),
+                old_dimension=old["dimension"],
+                new_result=new_res,
+                reason=reason,
+            )
+            if best is None or match_score > best[0]:
+                best = (match_score, cand)
+        if best is not None:
+            detected.append(best[1])
     return detected
 
 
@@ -217,7 +315,7 @@ def build_eight_area_impact_preview(
         {
             "area": "External Dependencies",
             "impact": (
-                "Verify external payment/provider refund API capabilities needed for "
+                "Verify third-party integrations, APIs, or external services needed for "
                 f"'{new_rule_text}'."
             ),
         },
@@ -237,6 +335,86 @@ def build_eight_area_impact_preview(
             ),
         },
     ]
+
+
+class ImpactAreaLLMItem(BaseModel):
+    """Structured impact description for one of the 8 project areas."""
+
+    area: str = Field(min_length=1)
+    impact: str = Field(min_length=1)
+
+
+class EightAreaImpactOutput(BaseModel):
+    """Structured 8-area scope change impact preview returned by Gemini."""
+
+    areas: list[ImpactAreaLLMItem] = Field(default_factory=list)
+
+
+async def generate_eight_area_impact_preview(
+    *,
+    old_rule_text: str,
+    new_rule_text: str,
+    verified_facts: Sequence[str] = (),
+    flagged_dates: Sequence[dict[str, str]] = (),
+    llm_client: LLMClient | None = None,
+    budget: CallBudget | None = None,
+) -> tuple[list[dict[str, str]], Literal["live", "replay", "template"]]:
+    """Generate 8-area scope change impact via Gemini in live mode, or template fallback."""
+    template_fallback = build_eight_area_impact_preview(
+        old_rule_text=old_rule_text,
+        new_rule_text=new_rule_text,
+        verified_facts=verified_facts,
+        flagged_dates=flagged_dates,
+    )
+    if llm_client is None or budget is None or budget.remaining <= 0:
+        return template_fallback, "template"
+    if llm_client._settings.llm_mode != "live":
+        return template_fallback, "template"
+
+    system_instruction = (
+        "You are a senior software scoping analyst for BriefReady.\n"
+        "Generate a concise, concrete 8-area impact preview for a proposed scope change.\n"
+        f"You MUST cover all 8 areas: {', '.join(IMPACT_AREAS)}.\n"
+        "Ground your analysis strictly in the provided verified project facts, old rule, "
+        "new rule, and flagged dates. Do NOT invent unrelated features or prices."
+    )
+    facts_block = "\n".join(f"- {f}" for f in verified_facts) or "- (none)"
+    dates_block = ", ".join(d.get("date", "") for d in flagged_dates if d.get("date")) or "none"
+    user_content = (
+        "<SCOPE_CHANGE_CONTEXT>\n"
+        f"Replaced rule: {old_rule_text}\n"
+        f"New rule: {new_rule_text}\n"
+        f"Flagged dates: {dates_block}\n"
+        f"Current verified facts:\n{facts_block}\n"
+        "</SCOPE_CHANGE_CONTEXT>"
+    )
+    try:
+        llm_res = await llm_client.generate_structured(
+            stage="impact_preview",
+            system_instruction=system_instruction,
+            user_content=user_content,
+            response_schema=EightAreaImpactOutput,
+            budget=budget,
+        )
+    except LLMClientError:
+        return template_fallback, "template"
+
+    by_area = {
+        item.area.strip().lower(): item.impact.strip()
+        for item in llm_res.data.areas
+        if item.area.strip() and item.impact.strip()
+    }
+    merged: list[dict[str, str]] = []
+    used_template = False
+    for tmpl in template_fallback:
+        area_name = tmpl["area"]
+        llm_impact = by_area.get(area_name.lower())
+        if llm_impact:
+            merged.append({"area": area_name, "impact": llm_impact})
+        else:
+            merged.append(tmpl)
+            used_template = True
+    return merged, ("template" if used_template else "live")
 
 
 def compute_version_diff(

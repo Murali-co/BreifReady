@@ -32,19 +32,19 @@
   --scroll-thumb-light: #cbd5e1;
   --scroll-thumb-dark: #334155;
 
-  /* Default dark tokens when .dark or dark scheme applies */
-  --surface-bg: var(--surface-bg-dark);
-  --surface-card: var(--surface-card-dark);
-  --surface-elevated: var(--surface-elevated-dark);
-  --surface-hover: var(--surface-hover-dark);
-  --text-primary: var(--text-primary-dark);
-  --text-muted: var(--text-muted-dark);
-  --border-subtle: var(--border-dark);
-  --accent-color: var(--accent-dark);
-  --shadow-card: var(--shadow-dark);
-  --skeleton-tone: var(--skeleton-tone-dark);
-  --skeleton-hi: var(--skeleton-hi-dark);
-  scrollbar-color: var(--scroll-thumb-dark) var(--scroll-track-dark);
+  /* Default light tokens when .light or initial load applies */
+  --surface-bg: var(--surface-bg-light);
+  --surface-card: var(--surface-card-light);
+  --surface-elevated: var(--surface-elevated-light);
+  --surface-hover: var(--surface-hover-light);
+  --text-primary: var(--text-primary-light);
+  --text-muted: var(--text-muted-light);
+  --border-subtle: var(--border-light);
+  --accent-color: var(--accent-light);
+  --shadow-card: var(--shadow-light);
+  --skeleton-tone: var(--skeleton-tone-light);
+  --skeleton-hi: var(--skeleton-hi-light);
+  scrollbar-color: var(--scroll-thumb-light) var(--scroll-track-light);
   scrollbar-width: thin;
 }
 

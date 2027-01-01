@@ -59,6 +59,24 @@ DEFAULT_VAGUE_TERMS: frozenset[str] = frozenset(
     }
 )
 
+_RELATIVE_DATE_RE = re.compile(
+    r"\b(?:"
+    r"today|tomorrow|tonight|yesterday"
+    r"|this\s+(?:week|weekend|month|quarter|year)"
+    r"|next\s+(?:week|weekend|month|quarter|year)"
+    r"|end\s+of\s+(?:the\s+)?(?:week|month|quarter|year)"
+    r"|(?:by\s+|before\s+|on\s+|next\s+|this\s+)?(?:"
+    r"monday|tuesday|wednesday|thursday|friday|saturday|sunday"
+    r"|easter|christmas|thanksgiving|diwali|new\s+year"
+    r")"
+    r"|q[1-4]"
+    r")\b",
+    re.IGNORECASE,
+)
+_EXPLICIT_DATE_RE = re.compile(
+    r"\b(?:\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}|[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4})\b"
+)
+
 _NEGATION_UNIT_RE = re.compile(
     r"\b(?:"
     r"neither\b[^.?!;]*?\bnor"
@@ -594,9 +612,17 @@ def verify_claim(
             derived_claims=[derived_duty],
         )
 
-    # B3. Vague terms rule applied ONLY to the claim's own cited words (quote)
+    # B3. Vague terms & relative/unanchored date rule applied to the claim's cited words
     vague_hits = _extract_vague_hits(parsed.quote, cfg.vague_terms)
-    is_vague = len(vague_hits) > 0
+    relative_date_hits: list[str] = []
+    if not _EXPLICIT_DATE_RE.search(parsed.quote) and not _EXPLICIT_DATE_RE.search(
+        evidence.full_clause
+    ):
+        for match in _RELATIVE_DATE_RE.finditer(parsed.quote):
+            token = match.group(0).strip()
+            if token.lower() not in {h.lower() for h in relative_date_hits}:
+                relative_date_hits.append(token)
+    is_vague = len(vague_hits) > 0 or len(relative_date_hits) > 0
 
     is_exclusion = clause_negated and claim_negated
     is_client_duty = is_client_duty_clause or parsed.proposed_subtype == "Confirmed • Client Duty"
@@ -646,16 +672,24 @@ def verify_claim(
 
     if pred.label == "entailment" and pred.score >= cfg.nli_thresholds.entailment_min:
         if is_vague:
+            if relative_date_hits and not vague_hits:
+                vague_reason = (
+                    "Relative or unanchored date requires an exact calendar date: "
+                    f"{', '.join(relative_date_hits)}."
+                )
+            else:
+                all_terms = vague_hits + relative_date_hits
+                vague_reason = (
+                    "Vague quality or timeline term requires clarification: "
+                    f"{', '.join(all_terms)}."
+                )
             return VerificationResult(
                 claim_text=parsed.claim_text,
                 dimension=parsed.dimension,
                 classification="Unclear",
                 subtype=None,
                 status="verified",
-                reason=(
-                    "Vague quality or timeline term requires clarification: "
-                    f"{', '.join(vague_hits)}."
-                ),
+                reason=vague_reason,
                 evidence=evidence,
                 nli_score=pred.score,
                 nli_label=pred.label,
@@ -694,8 +728,14 @@ def verify_claim(
             hypothesis=hypothesis,
         )
 
+    all_vague = vague_hits + relative_date_hits
     reason_msg = (
-        f"Vague term ({', '.join(vague_hits)}) requires clarification."
+        (
+            f"Relative or unanchored date ({', '.join(relative_date_hits)}) "
+            "requires an exact calendar date."
+            if relative_date_hits and not vague_hits
+            else f"Vague term ({', '.join(all_vague)}) requires clarification."
+        )
         if is_vague
         else f"Topic raised by client needs clarification (NLI {pred.label} {pred.score:.2f})."
     )

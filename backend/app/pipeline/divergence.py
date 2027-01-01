@@ -104,11 +104,15 @@ class ScenarioInterpretation(BaseModel):
 
 
 class DecisionScenarios(BaseModel):
-    """Three interpretations (Minimal/Intermediate/Comprehensive) for a single open decision."""
+    """Three interpretations (Minimal/Intermediate/Comprehensive) + priority ratings."""
 
     decision_key: str = Field(min_length=1)
     dimension: Dimension
     interpretations: list[ScenarioInterpretation] = Field(min_length=1, max_length=3)
+    impact: int | None = None
+    risk: int | None = None
+    effort: float | None = None
+    scenario_pairs: list[Literal["A-B", "A-C", "B-C"]] | None = None
 
 
 class DivergenceLLMOutput(BaseModel):
@@ -151,6 +155,11 @@ class DecisionDivergence:
     dimension: Dimension
     scenarios: tuple[ScenarioInterpretation, ...]
     pairwise_differences: tuple[PairwiseDifference, ...]
+    impact: int | None = None
+    risk: int | None = None
+    effort: float | None = None
+    scenario_pairs: tuple[Literal["A-B", "A-C", "B-C"], ...] = ()
+    ratings_source: Literal["llm", "fallback"] = "fallback"
 
 
 @dataclass(frozen=True)
@@ -290,7 +299,10 @@ def build_divergence_system_prompt() -> str:
         "1. Anchor strictly on verified facts and NEVER contradict any verified exclusion.\n"
         "2. Populate all fields for every tier: summary, core_features, permissions, "
         "external_dependencies, architecture_and_db, testing, complexity (low|medium|high), risk.\n"
-        "3. Never invent hour estimates, dollar costs, or calendar deadlines."
+        "3. For each open decision, also rate impact (integer 1-5), risk (integer 1-5), "
+        "and effort (number 1-5) for THIS specific client, plus scenario_pairs "
+        "(subset of ['A-B', 'A-C', 'B-C']) that the client's answer separates.\n"
+        "4. Never invent hour estimates, dollar costs, or calendar deadlines."
     )
 
 
@@ -376,12 +388,41 @@ async def generate_divergence(
             seen_tiers.add(scenario.tier)
             accepted.append(scenario)
 
+        valid_impact = (
+            decision.impact if decision.impact is not None and 1 <= decision.impact <= 5 else None
+        )
+        valid_risk = (
+            decision.risk if decision.risk is not None and 1 <= decision.risk <= 5 else None
+        )
+        valid_effort = (
+            float(decision.effort)
+            if decision.effort is not None and 1.0 <= float(decision.effort) <= 5.0
+            else None
+        )
+        pair_keys: tuple[Literal["A-B", "A-C", "B-C"], ...] = ("A-B", "A-C", "B-C")
+        valid_pairs: tuple[Literal["A-B", "A-C", "B-C"], ...] = tuple(
+            p
+            for p in pair_keys
+            if decision.scenario_pairs and p in decision.scenario_pairs
+        )
+        has_valid_ratings = (
+            valid_impact is not None
+            and valid_risk is not None
+            and valid_effort is not None
+            and len(valid_pairs) > 0
+        )
+
         decisions_out.append(
             DecisionDivergence(
                 decision_key=d_key,
                 dimension=decision.dimension,
                 scenarios=tuple(accepted),
                 pairwise_differences=compute_pairwise_differences(accepted),
+                impact=valid_impact if has_valid_ratings else None,
+                risk=valid_risk if has_valid_ratings else None,
+                effort=valid_effort if has_valid_ratings else None,
+                scenario_pairs=valid_pairs if has_valid_ratings else (),
+                ratings_source="llm" if has_valid_ratings else "fallback",
             )
         )
 

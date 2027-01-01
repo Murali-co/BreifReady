@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -38,17 +39,34 @@ class PipelineRunOutput:
     latency_seconds: float
     mode: str
     is_verified_live: bool
+    template_fallbacks: tuple[str, ...] = ()
+
+
+_STAFF_ADMIN_RE = re.compile(
+    r"\b(?:staff|admin|manager|management|back-?office|dashboard|panel)\b",
+    re.IGNORECASE,
+)
 
 
 def _decision_question_template(
     decision: DecisionDivergence,
 ) -> tuple[str, tuple[str, ...]]:
-    """Generate deterministic template question & bounded options from divergence scenarios."""
+    """Generate plain-English template question & short options from divergence scenarios."""
     options = tuple(sc.summary for sc in decision.scenarios[:3])
     if not options:
-        options = ("Minimal scope", "Intermediate scope", "Comprehensive scope")
+        options = ("Basic setup", "Standard setup", "Full-featured setup")
     label = decision.decision_key.replace("_", " ")
-    return f"Which scope level applies for {label}?", options
+    return f"What level of detail do you need for {label}?", options
+
+
+def _build_client_context(verified_claims: Sequence[VerificationResult]) -> str:
+    lines: list[str] = []
+    for claim in verified_claims:
+        if claim.status != "verified":
+            continue
+        label = claim.subtype or claim.classification or "Note"
+        lines.append(f"- [{label}] ({claim.dimension}) {claim.claim_text}")
+    return "\n".join(lines[:20])
 
 
 def build_question_candidates(
@@ -60,6 +78,16 @@ def build_question_candidates(
     """Assemble code-scored question candidates from conflicts, divergence, and open items."""
     candidates: list[QuestionCandidate] = []
     covered_dims: set[Dimension] = set()
+    open_dims = {
+        c.dimension
+        for c in verified_claims
+        if c.status == "verified" and c.classification in ("Unclear", "Missing")
+    }
+    confirmed_dims = {
+        c.dimension
+        for c in verified_claims
+        if c.status == "verified" and c.classification == "Confirmed"
+    }
 
     for idx, (conflict_key, prompt_text, dim) in enumerate(active_conflicts, start=1):
         candidates.append(
@@ -69,17 +97,19 @@ def build_question_candidates(
                 dimension=dim,
                 pairs=ALL_SCENARIO_PAIRS,
                 template_text=prompt_text,
-                template_options=("Keep latest client rule", "Keep earlier rule"),
+                template_options=("Add the newly requested feature", "Keep the earlier exclusion"),
                 has_active_conflict=True,
             )
         )
         covered_dims.add(dim)
 
     for dec in divergence.decisions:
-        if len(dec.scenarios) >= 3:
+        if dec.dimension in confirmed_dims and dec.dimension not in open_dims:
+            continue
+        if dec.scenario_pairs:
+            pairs = dec.scenario_pairs
+        elif len(dec.scenarios) >= 3:
             pairs = ALL_SCENARIO_PAIRS
-        elif len(dec.scenarios) == 2:
-            pairs = ("A-B",)
         else:
             pairs = ("A-B",)
         text, opts = _decision_question_template(dec)
@@ -91,9 +121,37 @@ def build_question_candidates(
                 pairs=pairs,
                 template_text=text,
                 template_options=opts,
+                impact=dec.impact,
+                risk=dec.risk,
+                effort=dec.effort,
             )
         )
         covered_dims.add(dec.dimension)
+
+    has_staff_or_admin = any(
+        c.status == "verified" and bool(_STAFF_ADMIN_RE.search(c.claim_text))
+        for c in verified_claims
+    )
+    if (
+        has_staff_or_admin
+        and "authentication_access" not in confirmed_dims
+        and "authentication_access" not in covered_dims
+    ):
+        covered_dims.add("authentication_access")
+        candidates.append(
+            QuestionCandidate(
+                key="staff_admin_access",
+                decision_key="staff_admin_access",
+                dimension="authentication_access",
+                pairs=ALL_SCENARIO_PAIRS,
+                template_text="Who needs to log in to view or manage staff and admin tools?",
+                template_options=(
+                    "Owner only with password",
+                    "Separate logins per staff role",
+                    "One shared staff login",
+                ),
+            )
+        )
 
     for claim in verified_claims:
         if claim.status != "verified" or claim.classification not in ("Unclear", "Missing"):
@@ -108,8 +166,8 @@ def build_question_candidates(
                 decision_key=f"clarify_{claim.dimension}",
                 dimension=claim.dimension,
                 pairs=("A-B", "A-C"),
-                template_text=f"Please clarify {dim_label}: {claim.claim_text}?",
-                template_options=("Confirm exact requirement", "Defer to next milestone"),
+                template_text=f"Could you clarify your {dim_label} needs ({claim.claim_text})?",
+                template_options=("Confirm exact details now", "Decide after first draft"),
             )
         )
 
@@ -159,7 +217,20 @@ async def run_analysis_pipeline(
         llm_client=llm_client,
         budget=budget,
         replay_key=wording_replay_key,
+        client_context=_build_client_context(verification.verified_claims),
     )
+
+    fallbacks: list[str] = []
+    if divergence.decisions and not divergence.is_verified_live:
+        fallbacks.append("divergence")
+    elif divergence.decisions and any(
+        d.ratings_source == "fallback" for d in divergence.decisions
+    ):
+        fallbacks.append("question_priority")
+    if ranking.questions and not ranking.is_verified_live:
+        fallbacks.append("question_wording")
+
+    all_live = extraction.is_verified_live and len(fallbacks) == 0
 
     elapsed = round(time.monotonic() - t0, 4)
     return PipelineRunOutput(
@@ -171,5 +242,6 @@ async def run_analysis_pipeline(
         tokens=budget.total_tokens,
         latency_seconds=elapsed,
         mode=extraction.mode,
-        is_verified_live=extraction.is_verified_live,
+        is_verified_live=all_live,
+        template_fallbacks=tuple(fallbacks),
     )
