@@ -184,7 +184,7 @@ export function ReplySimulatePanel({
             </CardTitle>
             <Badge variant="indigo">
               <Sparkles className="h-3 w-3" aria-hidden="true" />
-              Proposed • Pending Human Approval
+              Awaiting your approval
             </Badge>
           </CardHeader>
 
@@ -295,29 +295,44 @@ export function ReplySimulatePanel({
 
             {workspace.questions.length > 0 && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {workspace.questions.map((q) => (
-                  <div key={q.id}>
-                    <label
-                      htmlFor={`reply-q-${q.id}`}
-                      className="block text-xs font-medium mb-1 text-[var(--text-muted)]"
-                    >
-                      Answer Q#{q.rank}: {q.text}
-                    </label>
-                    <select
-                      id={`reply-q-${q.id}`}
-                      value={replyAnswers[q.id] ?? ""}
-                      onChange={(e) => onReplyAnswerChange(q.id, e.target.value)}
-                      className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/45 px-3 py-2 text-sm text-[var(--text-primary)]"
-                    >
-                      <option value="">No explicit selection</option>
-                      {q.options.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                ))}
+                {workspace.questions.map((q) => {
+                  const isDateQ =
+                    q.ratings?.input_type === "date" || q.ratings?.dimension === "timeline";
+                  const curVal = replyAnswers[q.id] ?? "";
+                  return (
+                    <div key={q.id} className="space-y-1.5">
+                      <label
+                        htmlFor={`reply-q-${q.id}`}
+                        className="block text-xs font-medium text-[var(--text-muted)]"
+                      >
+                        Answer Q#{q.rank}: {q.text}
+                      </label>
+                      {isDateQ && (
+                        <input
+                          id={`reply-date-${q.id}`}
+                          type="date"
+                          aria-label={`Exact date for Q#${q.rank}`}
+                          value={/^\d{4}-\d{2}-\d{2}$/.test(curVal) ? curVal : ""}
+                          onChange={(e) => onReplyAnswerChange(q.id, e.target.value)}
+                          className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/45 px-3 py-1.5 text-sm text-[var(--text-primary)]"
+                        />
+                      )}
+                      <select
+                        id={`reply-q-${q.id}`}
+                        value={curVal}
+                        onChange={(e) => onReplyAnswerChange(q.id, e.target.value)}
+                        className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/45 px-3 py-2 text-sm text-[var(--text-primary)]"
+                      >
+                        <option value="">No explicit selection</option>
+                        {q.options.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  );
+                })}
               </div>
             )}
 

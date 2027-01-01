@@ -14,6 +14,7 @@ from app.pipeline.divergence import (
     generate_divergence,
 )
 from app.pipeline.extractor import extract_candidates
+from app.pipeline.multiturn import find_unmapped_sentences
 from app.pipeline.nli import NLIModelProtocol, get_nli_model
 from app.pipeline.normalizer import NormalizedMessage
 from app.pipeline.ranker import (
@@ -46,6 +47,24 @@ _STAFF_ADMIN_RE = re.compile(
     r"\b(?:staff|admin|manager|management|back-?office|dashboard|panel)\b",
     re.IGNORECASE,
 )
+
+
+_DATE_QUESTION_RE = re.compile(
+    r"\b(?:soon|asap|quickly|next\s+week|this\s+week|tomorrow|monday|tuesday|wednesday|"
+    r"thursday|friday|saturday|sunday|easter|christmas|exact\s+calendar\s+date|launch\s+date)\b",
+    re.IGNORECASE,
+)
+
+
+def _conflict_options_from_text(prompt_text: str) -> tuple[str, str]:
+    """Build client-friendly options naming the actual feature without internal jargon."""
+    cleaned = prompt_text.removeprefix("Conflict:").strip()
+    if " vs. " in cleaned:
+        old_part, new_part = cleaned.split(" vs. ", 1)
+        old_short = " ".join(old_part.strip().rstrip(".").split()[:7])
+        new_short = " ".join(new_part.strip().rstrip(".").split()[:7])
+        return (f"Yes, {new_short}", f"Keep as before: {old_short}")
+    return ("Update to the new request", "Keep it as before")
 
 
 def _decision_question_template(
@@ -97,7 +116,7 @@ def build_question_candidates(
                 dimension=dim,
                 pairs=ALL_SCENARIO_PAIRS,
                 template_text=prompt_text,
-                template_options=("Add the newly requested feature", "Keep the earlier exclusion"),
+                template_options=_conflict_options_from_text(prompt_text),
                 has_active_conflict=True,
             )
         )
@@ -113,6 +132,13 @@ def build_question_candidates(
         else:
             pairs = ("A-B",)
         text, opts = _decision_question_template(dec)
+        wants_date = dec.dimension == "timeline" or any(
+            c.status == "verified"
+            and c.dimension == dec.dimension
+            and c.classification in ("Unclear", "Missing")
+            and bool(_DATE_QUESTION_RE.search(f"{c.claim_text} {c.reason}"))
+            for c in verified_claims
+        )
         candidates.append(
             QuestionCandidate(
                 key=dec.decision_key,
@@ -124,6 +150,9 @@ def build_question_candidates(
                 impact=dec.impact,
                 risk=dec.risk,
                 effort=dec.effort,
+                input_type="date" if wants_date else "choice",
+                live_question_text=dec.question_text,
+                live_question_options=dec.question_options,
             )
         )
         covered_dims.add(dec.dimension)
@@ -160,14 +189,26 @@ def build_question_candidates(
             continue
         covered_dims.add(claim.dimension)
         dim_label = claim.dimension.replace("_", " ")
+        wants_date = claim.dimension == "timeline" or bool(
+            _DATE_QUESTION_RE.search(f"{claim.claim_text} {claim.reason}")
+        )
         candidates.append(
             QuestionCandidate(
                 key=f"clarify_{claim.dimension}",
                 decision_key=f"clarify_{claim.dimension}",
                 dimension=claim.dimension,
                 pairs=("A-B", "A-C"),
-                template_text=f"Could you clarify your {dim_label} needs ({claim.claim_text})?",
-                template_options=("Confirm exact details now", "Decide after first draft"),
+                template_text=(
+                    f"What exact calendar date should we plan for {claim.claim_text}?"
+                    if wants_date
+                    else f"Could you clarify your {dim_label} needs ({claim.claim_text})?"
+                ),
+                template_options=(
+                    ("Within 2 weeks", "End of this month")
+                    if wants_date
+                    else ("Share exact details now", "Decide after first draft")
+                ),
+                input_type="date" if wants_date else "choice",
             )
         )
 
@@ -198,9 +239,11 @@ async def run_analysis_pipeline(
 
     candidate_inputs = [item.candidate for item in extraction.items]
     verification = verify_claims(candidate_inputs, messages, nli=nli_model)
+    unmapped = find_unmapped_sentences(messages, verification.verified_claims)
+    all_verified_claims = [*verification.verified_claims, *unmapped]
 
     divergence = await generate_divergence(
-        verified_claims=verification.verified_claims,
+        verified_claims=all_verified_claims,
         llm_client=llm_client,
         budget=budget,
         nli=nli_model,
@@ -208,7 +251,7 @@ async def run_analysis_pipeline(
     )
 
     question_candidates = build_question_candidates(
-        verified_claims=verification.verified_claims,
+        verified_claims=all_verified_claims,
         divergence=divergence,
         active_conflicts=active_conflicts,
     )
@@ -217,7 +260,8 @@ async def run_analysis_pipeline(
         llm_client=llm_client,
         budget=budget,
         replay_key=wording_replay_key,
-        client_context=_build_client_context(verification.verified_claims),
+        client_context=_build_client_context(all_verified_claims),
+        divergence_is_live=divergence.is_verified_live,
     )
 
     fallbacks: list[str] = []
@@ -234,7 +278,7 @@ async def run_analysis_pipeline(
 
     elapsed = round(time.monotonic() - t0, 4)
     return PipelineRunOutput(
-        verified_claims=tuple(verification.verified_claims),
+        verified_claims=tuple(all_verified_claims),
         blocked_suggestions=tuple(verification.blocked_suggestions),
         divergence=divergence,
         ranking=ranking,

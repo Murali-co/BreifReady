@@ -13,13 +13,16 @@ import {
   X,
 } from "lucide-react";
 import {
+  ApiClientError,
   approveBaseline,
   analyzeProject,
   createProject,
   diffVersions,
+  getProject,
   getQuestionsText,
   patchClaim,
   replyToProject,
+  retryProject,
   simulateAnswers,
   type ClaimPatchRequest,
   type ProjectWorkspaceResponse,
@@ -142,6 +145,12 @@ export function BriefWorkspace({ dimensions }: BriefWorkspaceProps) {
   const [approving, setApproving] = useState(false);
   const [approvedBy, setApprovedBy] = useState("freelancer@example.com");
   const [resolveProposed, setResolveProposed] = useState(true);
+  const [reviewedFlagged, setReviewedFlagged] = useState(false);
+  const [confirmedLatestReply, setConfirmedLatestReply] = useState(false);
+  const [failedStepInfo, setFailedStepInfo] = useState<{
+    failedStage: string;
+    completedStages: string[];
+  } | null>(null);
   const [questionsCopied, setQuestionsCopied] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -150,6 +159,7 @@ export function BriefWorkspace({ dimensions }: BriefWorkspaceProps) {
   const approveDialogRef = useRef<HTMLDialogElement | null>(null);
   const analyzeRequestIdRef = useRef(0);
   const replyRequestIdRef = useRef(0);
+  const inFlightRef = useRef(false);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -186,6 +196,9 @@ export function BriefWorkspace({ dimensions }: BriefWorkspaceProps) {
     setDiffResult(null);
     setDiffError(null);
     setQuestionsCopied(false);
+    setFailedStepInfo(null);
+    setReviewedFlagged(false);
+    setConfirmedLatestReply(false);
     setRedactionNotice(null);
     setErrorMessage(null);
     setStatusMessage(null);
@@ -212,39 +225,93 @@ export function BriefWorkspace({ dimensions }: BriefWorkspaceProps) {
 
   async function handleAnalyzeSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (inFlightRef.current) return;
     if (!messageDraft.trim()) {
       setErrorMessage("Please paste a client message before running analysis.");
       return;
     }
 
     resetWorkspaceState();
+    inFlightRef.current = true;
     const reqId = analyzeRequestIdRef.current;
     const title = projectTitle.trim() || "Untitled project";
     const text = messageDraft;
 
     setSubmitting(true);
+    let pid: string | null = null;
+    let tok: string | null = null;
     try {
       const created = await createProject(title);
       if (reqId !== analyzeRequestIdRef.current) return;
-      const pid = created.id;
-      const tok = created.access_token;
-      const nextWorkspace = await analyzeProject(pid, tok, text);
-      if (reqId !== analyzeRequestIdRef.current) return;
+      pid = created.id;
+      tok = created.access_token;
       setProjectId(pid);
       setProjectToken(tok);
+      const nextWorkspace = await analyzeProject(pid, tok, text);
+      if (reqId !== analyzeRequestIdRef.current) return;
       setWorkspace(nextWorkspace);
+      setFailedStepInfo(null);
       setActiveTab("audit");
       setStatusMessage("Analysis complete.");
       pushToast("Scope audit complete", "success");
     } catch (err) {
       if (reqId !== analyzeRequestIdRef.current) return;
+      if (err instanceof ApiClientError && err.details) {
+        const failedStage = String(err.details.failed_stage ?? "extraction");
+        const completed = Array.isArray(err.details.completed_stages)
+          ? err.details.completed_stages.map(String)
+          : [];
+        setFailedStepInfo({ failedStage, completedStages: completed });
+      } else if (pid && tok) {
+        setFailedStepInfo({ failedStage: "extraction", completedStages: [] });
+      }
+      if (pid && tok) {
+        try {
+          const partialWs = await getProject(pid, tok);
+          if (reqId === analyzeRequestIdRef.current) {
+            setWorkspace(partialWs);
+          }
+        } catch {
+          // Keep error state even if partial workspace cannot be loaded
+        }
+      }
       const msg = err instanceof Error ? err.message : "Failed to analyze message.";
       setErrorMessage(msg);
       pushToast(msg, "error");
     } finally {
+      inFlightRef.current = false;
       if (reqId === analyzeRequestIdRef.current) {
         setSubmitting(false);
       }
+    }
+  }
+
+  async function handleRetryFailedStep() {
+    if (inFlightRef.current || !projectId || !projectToken) return;
+    inFlightRef.current = true;
+    setErrorMessage(null);
+    setSubmitting(true);
+    try {
+      const nextWorkspace = await retryProject(projectId, projectToken);
+      setWorkspace(nextWorkspace);
+      setFailedStepInfo(null);
+      setActiveTab("audit");
+      setStatusMessage("Resumed and completed analysis.");
+      pushToast("Analysis resumed and completed", "success");
+    } catch (err) {
+      if (err instanceof ApiClientError && err.details) {
+        const failedStage = String(err.details.failed_stage ?? "extraction");
+        const completed = Array.isArray(err.details.completed_stages)
+          ? err.details.completed_stages.map(String)
+          : [];
+        setFailedStepInfo({ failedStage, completedStages: completed });
+      }
+      const msg = err instanceof Error ? err.message : "Retry failed.";
+      setErrorMessage(msg);
+      pushToast(msg, "error");
+    } finally {
+      inFlightRef.current = false;
+      setSubmitting(false);
     }
   }
 
@@ -290,6 +357,8 @@ export function BriefWorkspace({ dimensions }: BriefWorkspaceProps) {
   }
 
   function openApprovalModal() {
+    setReviewedFlagged((workspace?.brief_summary.to_be_confirmed.length ?? 0) === 0);
+    setConfirmedLatestReply((workspace?.messages.length ?? 0) <= 1);
     const dlg = approveDialogRef.current;
     if (dlg && !dlg.open) {
       dlg.returnValue = "";
@@ -399,6 +468,8 @@ export function BriefWorkspace({ dimensions }: BriefWorkspaceProps) {
         approvedBy.trim() || "freelancer@example.com",
         undefined,
         hasPending && resolveProposed,
+        reviewedFlagged,
+        confirmedLatestReply,
       );
       const updated = await import("@/lib/api").then((m) =>
         m.getProject(projectId, projectToken),
@@ -426,8 +497,12 @@ export function BriefWorkspace({ dimensions }: BriefWorkspaceProps) {
     workspace?.conflicts.filter((c) => c.status === "open").length ?? 0;
   const pendingProposedChanges =
     workspace?.proposed_changes.filter((p) => p.status.toLowerCase() === "proposed") ?? [];
+  const runIncomplete =
+    workspace?.latest_run != null && workspace.latest_run.status !== "completed";
   const canApprove =
-    Boolean(workspace) && (activeConflictsCount === 0 || pendingProposedChanges.length > 0);
+    Boolean(workspace) &&
+    !runIncomplete &&
+    (activeConflictsCount === 0 || pendingProposedChanges.length > 0);
   const latestVersionNumber =
     workspace && workspace.versions.length > 0
       ? Math.max(...workspace.versions.map((v) => v.number))
@@ -516,14 +591,37 @@ export function BriefWorkspace({ dimensions }: BriefWorkspaceProps) {
           latestVersionNumber={latestVersionNumber}
         />
 
-        {/* Always-Visible Error & Live Announcements */}
+        {/* Always-Visible Error, Partial Progress & Retry */}
         {errorMessage && (
           <div
             role="alert"
-            className="rounded-xl border border-rose-500/45 bg-rose-500/10 px-4 py-3 text-sm text-rose-800 dark:text-rose-200 flex items-center gap-2.5"
+            className="rounded-xl border border-rose-500/45 bg-rose-500/10 px-4 py-3 text-sm text-rose-800 dark:text-rose-200 flex flex-wrap items-center justify-between gap-3"
           >
-            <AlertTriangle className="h-4 w-4 text-rose-500 shrink-0" aria-hidden="true" />
-            <span>{errorMessage}</span>
+            <div className="flex items-start gap-2.5 min-w-0 flex-1">
+              <AlertTriangle className="h-4 w-4 text-rose-500 shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="space-y-1">
+                <p>{errorMessage}</p>
+                {failedStepInfo && (
+                  <p className="text-xs opacity-90">
+                    Failed at: <strong>{failedStepInfo.failedStage}</strong>
+                    {failedStepInfo.completedStages.length > 0
+                      ? ` • Saved steps: ${failedStepInfo.completedStages.join(", ")}`
+                      : " • Message saved safely"}
+                  </p>
+                )}
+              </div>
+            </div>
+            {projectId && projectToken && failedStepInfo && (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => void handleRetryFailedStep()}
+                disabled={submitting}
+              >
+                <span>{submitting ? "Retrying…" : "Retry Failed Step"}</span>
+              </Button>
+            )}
           </div>
         )}
         <p role="status" aria-live="polite" className="sr-only">
@@ -975,6 +1073,47 @@ export function BriefWorkspace({ dimensions }: BriefWorkspaceProps) {
                 />
               </div>
 
+              {workspace && workspace.brief_summary.to_be_confirmed.length > 0 && (
+                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
+                  <label
+                    htmlFor="review-flagged-checkbox"
+                    className="flex items-start gap-2 font-medium cursor-pointer"
+                  >
+                    <input
+                      id="review-flagged-checkbox"
+                      type="checkbox"
+                      checked={reviewedFlagged}
+                      onChange={(e) => setReviewedFlagged(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 accent-indigo-600"
+                    />
+                    <span>
+                      I have reviewed all {workspace.brief_summary.to_be_confirmed.length} flagged
+                      items (Unclear, Missing, and unmapped sentences)
+                    </span>
+                  </label>
+                </div>
+              )}
+
+              {workspace && workspace.messages.length > 1 && (
+                <div className="rounded-xl border border-sky-500/40 bg-sky-500/10 p-3 text-xs">
+                  <label
+                    htmlFor="confirm-reply-checkbox"
+                    className="flex items-start gap-2 font-medium cursor-pointer"
+                  >
+                    <input
+                      id="confirm-reply-checkbox"
+                      type="checkbox"
+                      checked={confirmedLatestReply}
+                      onChange={(e) => setConfirmedLatestReply(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 accent-indigo-600"
+                    />
+                    <span>
+                      I have read and verified the latest client reply (M{workspace.messages.length})
+                    </span>
+                  </label>
+                </div>
+              )}
+
               {activeConflictsCount > 0 && pendingProposedChanges.length > 0 && (
                 <div className="rounded-xl border border-indigo-500/40 bg-indigo-500/10 p-3 text-xs">
                   <label
@@ -1006,6 +1145,8 @@ export function BriefWorkspace({ dimensions }: BriefWorkspaceProps) {
                   disabled={
                     approving ||
                     !canApprove ||
+                    !reviewedFlagged ||
+                    !confirmedLatestReply ||
                     (activeConflictsCount > 0 &&
                       pendingProposedChanges.length > 0 &&
                       !resolveProposed)

@@ -149,6 +149,82 @@
         }
       }
     },
+    "/projects/{project_id}/retry": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Retry Project Analysis",
+        "description": "Resume a partial or failed analysis run from its failed step.",
+        "operationId": "retry_project_analysis_projects__project_id__retry_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "X-Project-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Token"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectWorkspaceResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/projects/{project_id}": {
       "get": {
         "tags": [
@@ -863,8 +939,20 @@
           "system"
         ],
         "summary": "Health",
-        "description": "Return service readiness status.",
+        "description": "Return service readiness status for DB, NLI model, Gemini key, and models.",
         "operationId": "health_health_get",
+        "parameters": [
+          {
+            "name": "probe_llm",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Probe Llm"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -872,6 +960,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -1010,6 +1108,16 @@
           "resolve_proposed_changes": {
             "type": "boolean",
             "title": "Resolve Proposed Changes",
+            "default": true
+          },
+          "reviewed_flagged_items": {
+            "type": "boolean",
+            "title": "Reviewed Flagged Items",
+            "default": true
+          },
+          "confirmed_latest_reply": {
+            "type": "boolean",
+            "title": "Confirmed Latest Reply",
             "default": true
           }
         },
@@ -1620,10 +1728,52 @@
             "type": "string",
             "title": "Llm Mode"
           },
+          "database_ok": {
+            "type": "boolean",
+            "title": "Database Ok",
+            "default": false
+          },
           "nli_available": {
             "type": "boolean",
             "title": "Nli Available",
             "default": false
+          },
+          "gemini_key_configured": {
+            "type": "boolean",
+            "title": "Gemini Key Configured",
+            "default": false
+          },
+          "gemini_primary_model": {
+            "type": "string",
+            "title": "Gemini Primary Model",
+            "default": ""
+          },
+          "gemini_fallback_model": {
+            "type": "string",
+            "title": "Gemini Fallback Model",
+            "default": ""
+          },
+          "gemini_primary_ok": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gemini Primary Ok"
+          },
+          "gemini_fallback_ok": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gemini Fallback Ok"
           }
         },
         "type": "object",

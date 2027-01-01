@@ -44,6 +44,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{project_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry Project Analysis
+         * @description Resume a partial or failed analysis run from its failed step.
+         */
+        post: operations["retry_project_analysis_projects__project_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{project_id}": {
         parameters: {
             query?: never;
@@ -197,7 +217,7 @@ export interface paths {
         };
         /**
          * Health
-         * @description Return service readiness status.
+         * @description Return service readiness status for DB, NLI model, Gemini key, and models.
          */
         get: operations["health_health_get"];
         put?: never;
@@ -277,6 +297,16 @@ export interface components {
              * @default true
              */
             resolve_proposed_changes: boolean;
+            /**
+             * Reviewed Flagged Items
+             * @default true
+             */
+            reviewed_flagged_items: boolean;
+            /**
+             * Confirmed Latest Reply
+             * @default true
+             */
+            confirmed_latest_reply: boolean;
         };
         /** AuditLogRead */
         AuditLogRead: {
@@ -538,10 +568,34 @@ export interface components {
             /** Llm Mode */
             llm_mode: string;
             /**
+             * Database Ok
+             * @default false
+             */
+            database_ok: boolean;
+            /**
              * Nli Available
              * @default false
              */
             nli_available: boolean;
+            /**
+             * Gemini Key Configured
+             * @default false
+             */
+            gemini_key_configured: boolean;
+            /**
+             * Gemini Primary Model
+             * @default
+             */
+            gemini_primary_model: string;
+            /**
+             * Gemini Fallback Model
+             * @default
+             */
+            gemini_fallback_model: string;
+            /** Gemini Primary Ok */
+            gemini_primary_ok?: boolean | null;
+            /** Gemini Fallback Ok */
+            gemini_fallback_ok?: boolean | null;
         };
         /** HypothesisRead */
         HypothesisRead: {
@@ -1039,6 +1093,40 @@ export interface operations {
             };
         };
     };
+    retry_project_analysis_projects__project_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Project-Token"?: string | null;
+                Authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectWorkspaceResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_project_projects__project_id__get: {
         parameters: {
             query?: never;
@@ -1334,7 +1422,9 @@ export interface operations {
     };
     health_health_get: {
         parameters: {
-            query?: never;
+            query?: {
+                probe_llm?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1348,6 +1438,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

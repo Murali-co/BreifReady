@@ -23,7 +23,7 @@ logger = logging.getLogger("app.llm")
 
 SchemaT = TypeVar("SchemaT", bound=BaseModel)
 
-MAX_ANALYSIS_LLM_CALLS = 4
+MAX_ANALYSIS_LLM_CALLS = 6
 MAX_ATTEMPTS_PER_STAGE = 2
 MAX_429_RETRY_DELAY_SECONDS = 30.0
 _RETRY_DELAY_RE = re.compile(r"(\d+(?:\.\d+)?)\s*s\b", re.IGNORECASE)
@@ -90,6 +90,18 @@ class CallBudget:
     def record(self, entry: LLMCallRecord) -> None:
         self.total_tokens += max(0, entry.tokens)
         self.records.append(entry)
+
+    def stage_summary(self) -> dict[str, dict[str, Any]]:
+        """Return per-stage calls, tokens, and total seconds from recorded calls."""
+        summary: dict[str, dict[str, Any]] = {}
+        for rec in self.records:
+            bucket = summary.setdefault(
+                rec.stage, {"calls": 0, "tokens": 0, "seconds": 0.0}
+            )
+            bucket["calls"] += 1
+            bucket["tokens"] += max(0, rec.tokens)
+            bucket["seconds"] = round(bucket["seconds"] + rec.latency_ms / 1000.0, 3)
+        return summary
 
 
 @dataclass(frozen=True)

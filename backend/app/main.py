@@ -3,15 +3,19 @@
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from google import genai
+from google.genai import types as genai_types
 from pydantic import BaseModel
+from sqlalchemy import text
 
 from app.api.errors import ErrorDetail, ErrorResponse, register_exception_handlers
 from app.api.projects import router as projects_router
 from app.api.rate_limit import SlidingWindowRateLimiter
 from app.config import get_settings
+from app.db.session import create_engine, create_session_factory
 from app.pipeline.nli import load_nli_model
 
 
@@ -22,7 +26,13 @@ class HealthResponse(BaseModel):
     service: str
     version: str
     llm_mode: str
+    database_ok: bool = False
     nli_available: bool = False
+    gemini_key_configured: bool = False
+    gemini_primary_model: str = ""
+    gemini_fallback_model: str = ""
+    gemini_primary_ok: bool | None = None
+    gemini_fallback_ok: bool | None = None
 
 
 @asynccontextmanager
@@ -104,15 +114,62 @@ def create_app() -> FastAPI:
     app.include_router(projects_router)
 
     @app.get("/health", response_model=HealthResponse, tags=["system"])
-    async def health() -> HealthResponse:
-        """Return service readiness status."""
+    async def health(
+        probe_llm: bool = Query(default=False),
+    ) -> HealthResponse:
+        """Return service readiness status for DB, NLI model, Gemini key, and models."""
         nli_model = load_nli_model()
+        db_ok = False
+        engine = None
+        try:
+            engine = create_engine()
+            factory = create_session_factory(engine)
+            async with factory() as session:
+                await session.execute(text("SELECT 1"))
+            db_ok = True
+        except Exception:
+            db_ok = False
+        finally:
+            if engine is not None:
+                await engine.dispose()
+
+        key_ok = bool(settings.gemini_api_key.strip())
+        primary_ok: bool | None = None
+        fallback_ok: bool | None = None
+        if probe_llm and key_ok and settings.llm_mode == "live":
+            client = genai.Client(api_key=settings.gemini_api_key)
+            for idx, model_name in enumerate(
+                (settings.gemini_model, settings.gemini_fallback_model)
+            ):
+                try:
+                    resp = await client.aio.models.generate_content(
+                        model=model_name,
+                        contents="Reply with OK",
+                        config=genai_types.GenerateContentConfig(temperature=0.0),
+                    )
+                    ok = bool((resp.text or "").strip())
+                except Exception:
+                    ok = False
+                if idx == 0:
+                    primary_ok = ok
+                else:
+                    fallback_ok = ok
+
+        overall_ok = db_ok and (
+            not probe_llm or ((primary_ok is not False) and (fallback_ok is not False))
+        )
         return HealthResponse(
-            status="ok",
+            status="ok" if overall_ok else "degraded",
             service="briefready-backend",
             version=settings.app_version,
             llm_mode=settings.llm_mode,
+            database_ok=db_ok,
             nli_available=nli_model.is_available,
+            gemini_key_configured=key_ok,
+            gemini_primary_model=settings.gemini_model,
+            gemini_fallback_model=settings.gemini_fallback_model,
+            gemini_primary_ok=primary_ok,
+            gemini_fallback_ok=fallback_ok,
         )
 
     return app
