@@ -308,7 +308,15 @@ async def build_workspace_response(
         if latest_run
         else []
     )
-    is_verified_live = bool(latest_run and latest_run.mode == "live" and not template_fallbacks)
+    has_unverified_nli = any(
+        (c.reason or "").startswith("Unverified:") for c in claims
+    )
+    is_verified_live = bool(
+        latest_run
+        and latest_run.mode == "live"
+        and not template_fallbacks
+        and not has_unverified_nli
+    )
 
     return ProjectWorkspaceResponse(
         project=ProjectMetaRead(

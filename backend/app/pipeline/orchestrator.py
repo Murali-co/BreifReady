@@ -265,6 +265,8 @@ async def run_analysis_pipeline(
     )
 
     fallbacks: list[str] = []
+    if not nli_model.is_available:
+        fallbacks.append("nli_unavailable")
     if divergence.decisions and not divergence.is_verified_live:
         fallbacks.append("divergence")
     elif divergence.decisions and any(
