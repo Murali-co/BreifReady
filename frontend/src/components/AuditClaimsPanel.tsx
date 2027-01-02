@@ -144,7 +144,11 @@ export function AuditClaimsPanel({
             <CheckCircle2 className="h-4 w-4 text-emerald-500" aria-hidden="true" />
             <span>Audited Claims ({workspace.claims.length})</span>
           </CardTitle>
-          <Badge variant="neutral">Verified Gate Output</Badge>
+          {workspace.claims.some((c) => (c.reason ?? "").startsWith("Unverified:")) ? (
+            <Badge variant="unclear">Unverified (NLI Disabled)</Badge>
+          ) : (
+            <Badge variant="neutral">Verified Gate Output</Badge>
+          )}
         </CardHeader>
 
         <CardContent className="space-y-3">

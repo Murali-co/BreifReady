@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.5-flash-lite"
     gemini_fallback_model: str = "gemini-3.1-flash-lite"
     nli_model_path: str = "./models/nli-deberta-v3-small-onnx"
+    enable_nli: bool = True
     llm_mode: Literal["live", "replay", "off"] = "off"
     rate_limit_per_minute: int = 120
     max_request_bytes: int = 65536
