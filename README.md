@@ -393,8 +393,3 @@ Current evaluation runs on **6 drafted `dev` threads** in `LLM_MODE=replay` with
 - **Google Gemini API (`google-genai`):** Runtime LLM (`gemini-3.5-flash-lite` / `gemini-3.1-flash-lite`) for structured extraction, scope divergence, conflict checking, question wording, and 8-area impact preview.
 - **`cross-encoder/nli-deberta-v3-small`:** Local quantized ONNX NLI model used in the Verification Gate.
 - **Benchmark Drafts:** The 6 dev threads in `eval/bench/` are marked `AI-drafted, needs human labels`.
-
-
-
-
-   
