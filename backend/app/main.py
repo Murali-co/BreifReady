@@ -16,7 +16,7 @@ from app.api.projects import router as projects_router
 from app.api.rate_limit import SlidingWindowRateLimiter
 from app.config import get_settings
 from app.db.session import create_engine, create_session_factory
-from app.pipeline.nli import load_nli_model
+from app.pipeline.nli import check_nli_available
 
 
 class HealthResponse(BaseModel):
@@ -37,8 +37,7 @@ class HealthResponse(BaseModel):
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Load startup singletons such as the NLI ONNX session once."""
-    load_nli_model()
+    """Application lifespan hook (NLI is loaded lazily on first use)."""
     yield
 
 
@@ -118,7 +117,7 @@ def create_app() -> FastAPI:
         probe_llm: bool = Query(default=False),
     ) -> HealthResponse:
         """Return service readiness status for DB, NLI model, Gemini key, and models."""
-        nli_model = load_nli_model()
+        nli_ok = check_nli_available()
         db_ok = False
         engine = None
         try:
@@ -164,7 +163,7 @@ def create_app() -> FastAPI:
             version=settings.app_version,
             llm_mode=settings.llm_mode,
             database_ok=db_ok,
-            nli_available=nli_model.is_available,
+            nli_available=nli_ok,
             gemini_key_configured=key_ok,
             gemini_primary_model=settings.gemini_model,
             gemini_fallback_model=settings.gemini_fallback_model,

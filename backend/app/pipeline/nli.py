@@ -6,11 +6,7 @@ import json
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, Protocol
-
-import numpy as np
-import onnxruntime as ort
-from tokenizers import Tokenizer
+from typing import Any, Literal, Protocol
 
 from app.config import get_settings
 
@@ -76,11 +72,18 @@ class OnnxNLIModel:
                 raise NLIUnavailableError(f"Unexpected NLI label {v!r} in config.json")
             self.id2label[int(k)] = label_norm  # type: ignore[assignment]
 
+        import onnxruntime as ort
+        from tokenizers import Tokenizer
+
         self._tokenizer = Tokenizer.from_file(str(tokenizer_path))
         self._tokenizer.enable_truncation(max_length=512)
 
         sess_options = ort.SessionOptions()
-        sess_options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        sess_options.enable_cpu_mem_arena = False
+        sess_options.enable_mem_pattern = False
+        sess_options.intra_op_num_threads = 1
+        sess_options.inter_op_num_threads = 1
+        sess_options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
         self._session = ort.InferenceSession(
             str(onnx_path),
             sess_options=sess_options,
@@ -93,8 +96,10 @@ class OnnxNLIModel:
         return True
 
     def predict(self, premise: str, hypothesis: str) -> NLIPrediction:
+        import numpy as np
+
         encoding = self._tokenizer.encode(premise, hypothesis)
-        inputs: dict[str, np.ndarray] = {
+        inputs: dict[str, Any] = {
             "input_ids": np.array([encoding.ids], dtype=np.int64),
             "attention_mask": np.array([encoding.attention_mask], dtype=np.int64),
         }
@@ -146,8 +151,12 @@ _cached_nli_model: NLIModelProtocol | None = None
 def load_nli_model(
     model_path: str | Path | None = None, *, force_reload: bool = False
 ) -> NLIModelProtocol:
-    """Load the NLI ONNX model once at startup, or return UnavailableNLIModel if absent."""
+    """Load the NLI ONNX model lazily on first need, or return UnavailableNLIModel."""
     global _cached_nli_model
+    if not get_settings().enable_nli:
+        logger.info("nli_model_disabled_via_env")
+        return UnavailableNLIModel()
+
     if _cached_nli_model is not None and not force_reload:
         return _cached_nli_model
 
@@ -166,6 +175,20 @@ def load_nli_model(
 def get_nli_model() -> NLIModelProtocol:
     """Return the startup-loaded NLI model singleton."""
     return load_nli_model()
+
+
+def check_nli_available(model_path: str | Path | None = None) -> bool:
+    """Return True if NLI is enabled and assets exist (or already loaded) without forcing a load."""
+    if not get_settings().enable_nli:
+        return False
+    if _cached_nli_model is not None:
+        return _cached_nli_model.is_available
+    resolved = resolve_nli_model_dir(model_path)
+    return (
+        (resolved / "config.json").is_file()
+        and (resolved / "tokenizer.json").is_file()
+        and (resolved / "model.onnx").is_file()
+    )
 
 
 def reset_nli_cache() -> None:
